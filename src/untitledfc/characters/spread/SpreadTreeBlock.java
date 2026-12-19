@@ -8,6 +8,8 @@ import arc.graphics.g2d.Lines;
 import arc.graphics.g2d.TextureRegion;
 import arc.math.Angles;
 import arc.math.Mathf;
+import arc.scene.ui.Label;
+import arc.scene.ui.layout.Table;
 import arc.struct.IntSet;
 import arc.struct.Seq;
 import arc.util.Time;
@@ -28,7 +30,6 @@ import mindustry.world.Tile;
 import mindustry.world.meta.BuildVisibility;
 
 public class SpreadTreeBlock extends Block {
-    // Track all living SPREAD trees for fast 500-cap checks and single-source music.
     public static final Seq<SpreadTreeBuild> activeTrees = new Seq<>();
     public static final int maxTrees = 500;
 
@@ -43,7 +44,6 @@ public class SpreadTreeBlock extends Block {
 
     public TextureRegion shadowRegion;
 
-    // Lightweight custom tree effects (safe for Kirin 710A).
     public static final Effect spreadGrowEffect = new Effect(24f, e -> {
         Draw.color(Color.valueOf("3b241d"), Color.valueOf("1b100e"), e.fin());
         Angles.randLenVectors(e.id, 6, 3f + e.fin() * 10f, (vx, vy) -> {
@@ -75,6 +75,7 @@ public class SpreadTreeBlock extends Block {
 
     public SpreadTreeBlock(String name) {
         super(name);
+        localizedName = "[#6b0b0b]SPREAD[]";
         size = 1;
         health = 1520;
         solid = true;
@@ -125,6 +126,17 @@ public class SpreadTreeBlock extends Block {
         }
 
         @Override
+        public void display(Table table) {
+            super.display(table);
+            table.row();
+            table.table(t -> {
+                Label shakeLabel = new Label("[#6b0b0b]SPREAD[]");
+                shakeLabel.update(() -> shakeLabel.setTranslation(Mathf.range(2.2f), Mathf.range(2.2f)));
+                t.add(shakeLabel);
+            }).padTop(4f);
+        }
+
+        @Override
         public void updateTile() {
             // 1. Extra damage if standing on active fire.
             if (Fires.has(tile.x, tile.y)) {
@@ -147,7 +159,6 @@ public class SpreadTreeBlock extends Block {
 
                     Building other = near.build;
                     if (other != null && other != this && other.block != block && other.isValid()) {
-                        // Avoid hitting the same multi-tile building multiple times in one cycle.
                         if (hitIds.add(other.id)) {
                             other.damage(hitDamage);
                             if (Mathf.chance(0.35f)) {
@@ -172,7 +183,6 @@ public class SpreadTreeBlock extends Block {
         }
 
         private void trySpread() {
-            // Collect only valid open spaces among the 8 tiles around this tree.
             int count = 0;
             int[] openIndices = new int[8];
 
@@ -183,7 +193,6 @@ public class SpreadTreeBlock extends Block {
                 }
             }
 
-            // If there is no available space around it, do not spread.
             if (count == 0) return;
 
             int chosen = openIndices[Mathf.random(count - 1)];
@@ -222,7 +231,6 @@ public class SpreadTreeBlock extends Block {
 
         @Override
         public void draw() {
-            // Soft shadow under the tree (uses spread-tree-shadow.png if you draw one).
             Draw.z(Layer.blockOver);
             if (shadowRegion != null && shadowRegion.found()) {
                 Draw.rect(shadowRegion, x - 4f, y - 4f);
@@ -232,7 +240,6 @@ public class SpreadTreeBlock extends Block {
                 Draw.color();
             }
 
-            // Draw the tree canopy above blocks & units just like vanilla TreeBlock, with slight sway.
             Draw.z(Layer.power);
             float sway = Mathf.sin(Time.time + id * 17f, 36f, 1.1f);
             Draw.rect(region, x + sway * 0.5f, y);

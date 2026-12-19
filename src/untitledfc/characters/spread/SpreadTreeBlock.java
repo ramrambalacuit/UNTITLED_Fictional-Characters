@@ -82,7 +82,6 @@ public class SpreadTreeBlock extends Block {
         update = true;
         breakable = true;
         rebuildable = false;
-        expanded = true;
         clipSize = 96f;
         hasShadow = false;
         drawTeamOverlay = true;

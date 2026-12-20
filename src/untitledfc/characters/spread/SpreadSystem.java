@@ -644,7 +644,7 @@ public class SpreadSystem {
             if (u == null || !u.isAdded() || u.dead || u.team == SPREAD_TEAM) continue;
 
             // Ground units stepping on fully black tiles take heavy damage + hidden debuff!
-            if (!u.isAir()) {
+            if (u.isGrounded()) {
                 Tile t = Vars.world.tileWorld(u.x, u.y);
                 if (isFullyBlackTile(t)) {
                     u.damage(140f * elapsedSec);

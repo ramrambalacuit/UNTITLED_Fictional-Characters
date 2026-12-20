@@ -56,7 +56,7 @@ public class SpreadSystem {
 
     public static Sound spreadTheme;
     public static float currentFlashAlpha = 0f;
-    public static float heartBeatAlpha = 0f; // Synced faint pulse for the Main Tree's heart
+    public static float heartBeatAlpha = 0f;
 
     private static float songTimer = 0f;
     private static boolean wasAudible = false;
@@ -92,7 +92,6 @@ public class SpreadSystem {
                 Log.err("Failed to load spread-theme.ogg", err);
             }
 
-            // Add a click-through HUD layer for the red flash + 5-box SPREAD cascade.
             if (Vars.ui != null && Vars.ui.hudGroup != null) {
                 Element overlay = new Element() {
                     @Override
@@ -120,7 +119,6 @@ public class SpreadSystem {
                 return;
             }
 
-            // 1. Update floor healing & 30s anti-spread cooldown (runs twice per second).
             floorTickTimer += Time.delta;
             if (floorTickTimer >= 30f) {
                 float elapsedSec = floorTickTimer / 60f;
@@ -130,10 +128,7 @@ public class SpreadSystem {
 
             if (Vars.headless) return;
 
-            // 2. Main-Tree-only music + 1.5s darkish-red flash + synced heartbeat.
             updateMainTreeAudioAndFlash();
-
-            // 3. Hover/selection cascade trigger + timer.
             updateCascade();
         });
     }
@@ -196,7 +191,6 @@ public class SpreadSystem {
             float pulse = 0f;
             if (beatPhase >= FLASH_START_SEC) {
                 float t = (beatPhase - FLASH_START_SEC) / FLASH_DURATION_SEC;
-                // Holds darkish-red strongly at start, then fades smoothly back on by 2.4s.
                 pulse = 1f - Mathf.pow(Mathf.clamp(t, 0f, 1f), 1.6f);
             }
 
@@ -222,12 +216,11 @@ public class SpreadSystem {
             }
         }
 
-        if (hovered == null) {
-            Tmp.v1.set(Core.input.mouseWorldX(), Core.input.mouseWorldY());
-            Tile mouseTile = Vars.world.tileWorld(Tmp.v1.x, Tmp.v1.y);
-            if (mouseTile != null && (mouseTile.build instanceof SpreadTreeBuild || mouseTile.build instanceof SpreadMainTreeBuild)) {
-                hovered = mouseTile.build;
-            }
+        Building hovered = null;
+        Tmp.v1.set(Core.input.mouseWorldX(), Core.input.mouseWorldY());
+        Tile mouseTile = Vars.world.tileWorld(Tmp.v1.x, Tmp.v1.y);
+        if (mouseTile != null && (mouseTile.build instanceof SpreadTreeBuild || mouseTile.build instanceof SpreadMainTreeBuild)) {
+            hovered = mouseTile.build;
         }
 
         if (hovered != null && hovered != lastHoveredTree) {
@@ -241,7 +234,6 @@ public class SpreadSystem {
         cascadeOriginWorldY = worldY;
         cascadeTimer = 0f;
 
-        // Pick a random direction angle per cascade, fanning 5 boxes smoothly outward.
         float baseAngle = Mathf.random(360f);
         float stepDist = Scl.scl(28f);
         for (int i = 0; i < CASCADE_COUNT; i++) {
@@ -369,12 +361,11 @@ public class SpreadSystem {
             if (hasLivingTreeNear(tile)) {
                 st.healTimer = 0f;
             } else {
-                // No living tree nearby -> slowly turns back to original floor tile.
                 st.healTimer += elapsedSec;
                 if (st.healTimer >= 3.5f) {
                     st.infected = false;
                     st.healTimer = 0f;
-                    st.cooldown = 30f; // 30-second anti-spread cooldown
+                    st.cooldown = 30f;
                     infectedCount = Math.max(0, infectedCount - 1);
 
                     if (!Vars.net.client()) {
@@ -436,7 +427,6 @@ public class SpreadSystem {
         if (mainTrees.size >= MAX_MAIN_TREES) return false;
         if (center == null || center.block() == ModBlocks.spreadMainTree) return false;
 
-        // Main Trees must be at least 18 tiles apart from each other.
         float wx = center.worldx();
         float wy = center.worldy();
         for (int i = 0; i < mainTrees.size; i++) {
@@ -446,7 +436,6 @@ public class SpreadSystem {
             }
         }
 
-        // Needs a big enough infected open area (no enemy/solid non-spread blocks in 5x5).
         int infectedAround = 0;
         for (int dx = -2; dx <= 2; dx++) {
             for (int dy = -2; dy <= 2; dy++) {

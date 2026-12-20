@@ -222,15 +222,6 @@ public class SpreadSystem {
             }
         }
 
-        // Trigger on mouse/pointer hover OR tapping a SPREAD tree.
-        Building hovered = null;
-        if (Vars.control != null && Vars.control.input != null) {
-            if (Vars.control.input.selectedBlock() instanceof SpreadTreeBuild ||
-                Vars.control.input.selectedBlock() instanceof SpreadMainTreeBuild) {
-                hovered = Vars.control.input.selectedBlock();
-            }
-        }
-
         if (hovered == null) {
             Tmp.v1.set(Core.input.mouseWorldX(), Core.input.mouseWorldY());
             Tile mouseTile = Vars.world.tileWorld(Tmp.v1.x, Tmp.v1.y);

@@ -6,7 +6,7 @@ import untitledfc.characters.spread.SpreadMainTreeBlock;
 import untitledfc.characters.spread.SpreadTreeBlock;
 
 public class ModBlocks {
-    public static Block spreadFloor;
+    public static SpreadFloorBlock spreadFloor;
     public static Block spreadTree;
     public static Block spreadMainTree;
 

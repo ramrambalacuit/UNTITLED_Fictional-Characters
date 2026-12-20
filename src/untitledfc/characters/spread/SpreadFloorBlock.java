@@ -8,6 +8,5 @@ public class SpreadFloorBlock extends OverlayFloor {
         localizedName = "[#6b0b0b]SPREAD Roots[]";
         variants = 3; // Loads spread-floor1, spread-floor2, spread-floor3
         needsSurface = false;
-        walkable = true;
     }
 }

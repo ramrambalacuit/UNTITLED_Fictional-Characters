@@ -8,6 +8,7 @@ import arc.graphics.g2d.Lines;
 import arc.graphics.g2d.TextureRegion;
 import arc.math.Angles;
 import arc.math.Mathf;
+import arc.scene.ui.layout.Table;
 import arc.struct.IntSet;
 import arc.util.Time;
 import mindustry.Vars;
@@ -15,6 +16,7 @@ import mindustry.content.Blocks;
 import mindustry.content.StatusEffects;
 import mindustry.entities.Effect;
 import mindustry.entities.Fires;
+import mindustry.entities.Units;
 import mindustry.entities.bullet.BulletType;
 import mindustry.entities.bullet.FireBulletType;
 import mindustry.gen.Building;
@@ -31,9 +33,11 @@ public class SpreadTreeBlock extends Block {
     private static final int[] dirX = {-1, 0, 1, -1, 1, -1, 0, 1};
     private static final int[] dirY = {-1, -1, -1, 0, 0, 1, 1, 1};
 
-    public float baseSpreadInterval = 30f;    // Starts at 0.5s, slows down as forest grows
+    public float baseSpreadInterval = 18f;    // Fast base spread (0.3s), slows gently as forest grows
     public float damageInterval = 15f;
-    public float neighborDamagePerSec = 45f;
+    public float neighborDamagePerSec = 90f;
+    public float unitAuraRange = 44f;         // ~5.5 tiles air + ground aura
+    public float unitAuraDps = 120f;
     public float fireDamageMultiplier = 3f;
 
     public TextureRegion branches1;
@@ -73,7 +77,7 @@ public class SpreadTreeBlock extends Block {
         super(name);
         localizedName = "[#6b0b0b]SPREAD[]";
         size = 1;
-        health = 1520;
+        health = 2500;
         solid = true;
         destructible = true;
         update = true;
@@ -81,9 +85,9 @@ public class SpreadTreeBlock extends Block {
         rebuildable = false;
         clipSize = 360f;
         hasShadow = false;
-        drawTeamOverlay = false; // Looks completely teamless
+        drawTeamOverlay = false;
         category = Category.effect;
-        buildVisibility = BuildVisibility.sandboxOnly;
+        buildVisibility = BuildVisibility.hidden; // Hidden from build menu
 
         breakSound = Sounds.plantBreak;
         destroySound = Sounds.plantBreak;
@@ -100,7 +104,6 @@ public class SpreadTreeBlock extends Block {
         branches2 = Core.atlas.find("untitled-fictional-characters-branches2");
         if (!branches2.found()) branches2 = Core.atlas.find("branches2");
 
-        // Auto-calculate spacing from sprite size (32px = 1 tile).
         if (branches1.found()) {
             float spriteTiles = branches1.width / 32f;
             treeTileSpacing = Mathf.clamp(Mathf.round(spriteTiles * 0.6f), 4, 9);
@@ -141,7 +144,8 @@ public class SpreadTreeBlock extends Block {
                 tracked = true;
                 SpreadSystem.normalTrees.add(this);
             }
-            SpreadSystem.infectRadius(tile, 3);
+            SpreadSystem.infectTile(tile, 0.7f, false);
+            SpreadSystem.playSpawnFeedback(tile, false);
         }
 
         @Override
@@ -154,12 +158,17 @@ public class SpreadTreeBlock extends Block {
         }
 
         @Override
+        public void display(Table table) {
+            super.display(table);
+            SpreadSystem.notifyDisplayOpened(this);
+        }
+
+        @Override
         public void updateTile() {
             if (team != SpreadSystem.SPREAD_TEAM) {
                 changeTeam(SpreadSystem.SPREAD_TEAM);
             }
 
-            // 1. Extra damage from fire on tile.
             if (Fires.has(tile.x, tile.y)) {
                 damage(Time.delta * 1.8f * fireDamageMultiplier);
                 if (Mathf.chanceDelta(0.12)) {
@@ -167,66 +176,78 @@ public class SpreadTreeBlock extends Block {
                 }
             }
 
-            // 2. Constant damage to ANY non-SPREAD building touching its 8 neighbors.
+            // Damage + wrap nearby buildings AND damage nearby air/ground units.
             damageTimer += delta();
             if (damageTimer >= damageInterval) {
                 damageTimer -= damageInterval;
-                float hitDamage = neighborDamagePerSec * (damageInterval / 60f);
+                float sec = damageInterval / 60f;
+                float hitDamage = neighborDamagePerSec * sec;
                 hitIds.clear();
 
-                for (int i = 0; i < 8; i++) {
-                    Tile near = Vars.world.tile(tile.x + dirX[i], tile.y + dirY[i]);
-                    if (near == null) continue;
+                for (int dx = -2; dx <= 2; dx++) {
+                    for (int dy = -2; dy <= 2; dy++) {
+                        Tile near = Vars.world.tile(tile.x + dx, tile.y + dy);
+                        if (near == null) continue;
 
-                    Building other = near.build;
-                    if (other != null && other != this && other.team != SpreadSystem.SPREAD_TEAM && other.isValid()) {
-                        if (hitIds.add(other.id)) {
-                            other.damage(hitDamage);
-                            if (Mathf.chance(0.35f)) {
-                                spreadDecayEffect.at(
-                                    other.x + Mathf.range(other.block.size * 3f),
-                                    other.y + Mathf.range(other.block.size * 3f)
-                                );
+                        Building other = near.build;
+                        if (other != null && other != this && other.team != SpreadSystem.SPREAD_TEAM && other.isValid()) {
+                            if (hitIds.add(other.id)) {
+                                boolean touching = Math.abs(dx) <= 1 && Math.abs(dy) <= 1;
+                                other.damage(touching ? hitDamage : hitDamage * 0.45f);
+                                SpreadSystem.infectBuilding(other, touching ? 0.35f : 0.18f);
+                                if (Mathf.chance(0.3f)) {
+                                    spreadDecayEffect.at(
+                                        other.x + Mathf.range(other.block.size * 3f),
+                                        other.y + Mathf.range(other.block.size * 3f)
+                                    );
+                                }
                             }
                         }
                     }
                 }
+
+                // Air + ground enemy unit aura damage
+                Units.nearbyEnemies(SpreadSystem.SPREAD_TEAM, x, y, unitAuraRange, u -> {
+                    if (u.within(x, y, unitAuraRange)) {
+                        u.damage(unitAuraDps * sec);
+                        SpreadSystem.applyUnitCorruption(u, 1);
+                    }
+                });
             }
 
-            // Bigger spread = slower spread!
             int totalTrees = SpreadSystem.normalTrees.size + SpreadSystem.mainTrees.size * 10;
-            float sizeSlowdown = 1f + (totalTrees / 80f);
+            float sizeSlowdown = 1f + (totalTrees / 110f);
             float currentInterval = baseSpreadInterval * sizeSlowdown;
 
-            // 3. Spread root floor slowly outward.
             floorSpreadTimer += delta();
             if (floorSpreadTimer >= currentInterval) {
                 floorSpreadTimer -= currentInterval;
                 if (!Vars.net.client()) {
-                    trySpreadFloor();
+                    spreadFloorEdge(2);
                 }
             }
 
-            // 4. Spawn spaced-out trees (or evolve a Main Tree in a big enough infected area!).
             spreadTimer += delta();
-            if (spreadTimer >= currentInterval * 1.6f) {
-                spreadTimer -= currentInterval * 1.6f;
+            if (spreadTimer >= currentInterval * 1.4f) {
+                spreadTimer -= currentInterval * 1.4f;
                 if (!Vars.net.client()) {
                     trySpreadTreeOrEvolve();
                 }
             }
         }
 
-        private void trySpreadFloor() {
-            int dx = Mathf.random(-4, 4);
-            int dy = Mathf.random(-4, 4);
-            if (dx == 0 && dy == 0) return;
+        private void spreadFloorEdge(int attempts) {
+            for (int n = 0; n < attempts; n++) {
+                int dx = Mathf.random(-4, 4);
+                int dy = Mathf.random(-4, 4);
+                if (dx == 0 && dy == 0) continue;
 
-            Tile target = Vars.world.tile(tile.x + dx, tile.y + dy);
-            if (target != null && SpreadSystem.canSpreadHere(target)) {
-                // Only spread from already infected ground or next to this tree.
-                if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1 || hasInfectedNeighbor(target)) {
-                    SpreadSystem.infectTile(target);
+                Tile target = Vars.world.tile(tile.x + dx, tile.y + dy);
+                if (target != null && !SpreadSystem.isInfectedFloor(target) && SpreadSystem.canSpreadHere(target)) {
+                    if ((Math.abs(dx) <= 1 && Math.abs(dy) <= 1) || hasInfectedNeighbor(target)) {
+                        SpreadSystem.infectTile(target, 0.12f, Mathf.chance(0.25f));
+                        return;
+                    }
                 }
             }
         }
@@ -240,7 +261,6 @@ public class SpreadTreeBlock extends Block {
         }
 
         private void trySpreadTreeOrEvolve() {
-            // Small chance to evolve into a Main Tree if space & distance allow.
             if (Mathf.chance(0.08f) && SpreadSystem.canEvolveMainTree(tile)) {
                 evolveIntoMainTree();
                 return;
@@ -248,7 +268,7 @@ public class SpreadTreeBlock extends Block {
 
             if (SpreadSystem.normalTrees.size >= SpreadSystem.MAX_NORMAL_TREES) return;
 
-            for (int tries = 0; tries < 4; tries++) {
+            for (int tries = 0; tries < 6; tries++) {
                 int dx = Mathf.random(-treeTileSpacing - 2, treeTileSpacing + 2);
                 int dy = Mathf.random(-treeTileSpacing - 2, treeTileSpacing + 2);
                 if (Math.abs(dx) < treeTileSpacing && Math.abs(dy) < treeTileSpacing) continue;
@@ -269,7 +289,6 @@ public class SpreadTreeBlock extends Block {
 
         private void evolveIntoMainTree() {
             Tile center = tile;
-            // Destroy nearby clone trees to make room for the giant Main Tree sprite!
             for (int dx = -4; dx <= 4; dx++) {
                 for (int dy = -4; dy <= 4; dy++) {
                     Tile t = Vars.world.tile(center.x + dx, center.y + dy);
@@ -304,15 +323,17 @@ public class SpreadTreeBlock extends Block {
         @Override
         public void draw() {
             TextureRegion chosen = useSecondSprite && branches2.found() ? branches2 : (branches1.found() ? branches1 : region);
+            float scale = SpreadSystem.breatheScale(id * 11f, 52f, 0.035f);
+            float w = chosen.width * chosen.scl() * scale;
+            float h = chosen.height * chosen.scl() * scale;
 
             Draw.z(Layer.blockOver);
             Draw.color(0f, 0f, 0f, 0.28f);
-            Draw.rect(chosen, x - 6f, y - 6f, randomAngle);
+            Draw.rect(chosen, x - 6f, y - 6f, w, h, randomAngle);
             Draw.color();
 
-            // Draw high canopy above ground/turrets so turrets can hide underneath!
             Draw.z(Layer.power + 2f);
-            Draw.rect(chosen, x, y, randomAngle);
+            Draw.rect(chosen, x, y, w, h, randomAngle);
             Draw.reset();
         }
     }

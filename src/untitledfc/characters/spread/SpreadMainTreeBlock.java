@@ -32,8 +32,8 @@ import untitledfc.characters.spread.SpreadTreeBlock.SpreadTreeBuild;
 import untitledfc.content.ModBlocks;
 
 public class SpreadMainTreeBlock extends Block {
-    public float baseSpreadInterval = 36f;
-    public float treeSpawnInterval = 210f;
+    public float baseSpreadInterval = 18f;
+    public float treeSpawnInterval = 120f;
     public float damageInterval = 15f;
     public float neighborDamagePerSec = 180f;
     public float unitAuraRange = 72f;
@@ -246,7 +246,7 @@ public class SpreadMainTreeBlock extends Block {
             }
 
             int totalTrees = SpreadSystem.normalTrees.size + SpreadSystem.mainTrees.size * 10;
-            float sizeSlowdown = 1f + (totalTrees / 130f);
+            float sizeSlowdown = 1f + (totalTrees / 450f);
 
             if (SpreadSystem.isBeating) {
                 floorTimer += delta();

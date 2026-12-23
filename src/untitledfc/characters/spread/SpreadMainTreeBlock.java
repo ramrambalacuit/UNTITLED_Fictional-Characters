@@ -7,7 +7,6 @@ import arc.graphics.g2d.TextureRegion;
 import arc.math.Mathf;
 import arc.struct.EnumSet;
 import arc.struct.IntSet;
-import arc.util.Eachable;
 import arc.util.Time;
 import mindustry.Vars;
 import mindustry.content.Blocks;
@@ -17,7 +16,6 @@ import mindustry.entities.TargetPriority;
 import mindustry.entities.Units;
 import mindustry.entities.bullet.BulletType;
 import mindustry.entities.bullet.FireBulletType;
-import mindustry.entities.units.BuildPlan;
 import mindustry.gen.Building;
 import mindustry.gen.Bullet;
 import mindustry.gen.Sounds;
@@ -27,7 +25,6 @@ import mindustry.world.Block;
 import mindustry.world.Tile;
 import mindustry.world.meta.BlockFlag;
 import mindustry.world.meta.BuildVisibility;
-import untitledfc.characters.spread.SpreadTreeBlock.SpreadTreeBuild;
 import untitledfc.content.ModBlocks;
 
 public class SpreadMainTreeBlock extends Block {
@@ -77,7 +74,6 @@ public class SpreadMainTreeBlock extends Block {
         heart1 = findSprite("spread-main-heart1");
         heart2 = findSprite("spread-main-heart2");
         cage = findSprite("spread-main-cage");
-
         if (buttonIcon.found()) uiIcon = buttonIcon;
         if (region.found()) fullIcon = region;
     }
@@ -87,27 +83,6 @@ public class SpreadMainTreeBlock extends Block {
         return r.found() ? r : Core.atlas.find(shortName);
     }
 
-    @Override
-    public void drawPlace(int x, int y, int rotation, boolean valid) {
-        super.drawPlace(x, y, rotation, valid);
-        TextureRegion holo = region.found() ? region : mainBranches;
-        if (holo.found()) {
-            Draw.color(valid ? Color.white : Color.scarlet, 0.55f);
-            Draw.rect(holo, x * Vars.tilesize + offset, y * Vars.tilesize + offset);
-            Draw.color();
-        }
-    }
-
-    @Override
-    public void drawPlanRegion(BuildPlan plan, Eachable<BuildPlan> list) {
-        TextureRegion holo = region.found() ? region : mainBranches;
-        if (holo.found()) {
-            Draw.rect(holo, plan.drawx(), plan.drawy());
-        } else {
-            super.drawPlanRegion(plan, list);
-        }
-    }
-
     public class SpreadMainTreeBuild extends Building {
         private float floorTimer = 0f;
         private float treeTimer = 0f;
@@ -115,7 +90,6 @@ public class SpreadMainTreeBlock extends Block {
         private float turretTimer = 0f;
         private float daggerTimer = 0f;
 
-        // Entrance animation: roots -> normal trees -> main tree
         private boolean playEntranceAnim = true;
         private float entranceTimer = 0f;
         private int burstRing = 0;
@@ -144,23 +118,24 @@ public class SpreadMainTreeBlock extends Block {
         @Override
         public void add() {
             super.add();
-            SpreadSystem.ensureSpreadTeam(this);
+            // Auto-Target Fix: Change team AFTER placement indexing
+            Time.run(1f, () -> {
+                if (isValid()) changeTeam(SpreadSystem.SPREAD_TEAM);
+            });
+            
             if (!tracked) {
                 tracked = true;
                 SpreadSystem.mainTrees.add(this);
             }
-            if (!playEntranceAnim) {
-                mainAppearProgress = 1f;
-            }
+            if (!playEntranceAnim) mainAppearProgress = 1f;
             SpreadSystem.infectTile(tile, 0.85f, false);
-            SpreadSystem.playSpawnFeedback(tile, true);
         }
 
         @Override
         public void onDestroyed() {
             super.onDestroyed();
             killedInCombat = true;
-            SpreadSystem.onMainTreeKilled(x, y);
+            SpreadSystem.clearRootsInRadius(x, y, 4); // 15s lock applied in SpreadSystem
         }
 
         @Override
@@ -171,45 +146,38 @@ public class SpreadMainTreeBlock extends Block {
                 SpreadSystem.mainTrees.remove(this);
             }
             if (!killedInCombat && Vars.state.isGame()) {
-                SpreadSystem.onMainTreeKilled(x, y);
+                SpreadSystem.clearRootsInRadius(x, y, 4);
             }
         }
 
         @Override
         public void updateTile() {
-            SpreadSystem.ensureSpreadTeam(this);
-
             if (Fires.has(tile.x, tile.y)) {
                 damage(Time.delta * 2.2f * fireDamageMultiplier);
-                if (Mathf.chanceDelta(0.18)) {
-                    SpreadTreeBlock.spreadBurnEffect.at(x + Mathf.range(8f), y + Mathf.range(8f));
-                }
             }
 
-            // Entrance sequence: 1) Roots creep fast, 2) 2-4 Normal trees fade in, 3) Main Tree appears last
+            // Entrance sequence preserved
             if (playEntranceAnim) {
-                entranceTimer += delta();
+                entranceTimer += Time.delta;
                 if (burstRing < 7 && entranceTimer >= (burstRing + 1) * 7f) {
                     burstRing++;
-                    if (!Vars.net.client()) {
-                        runRootRing(burstRing);
-                    }
+                    if (!Vars.net.client()) runRootRing(burstRing);
                 }
                 if (entranceTimer >= 42f && burstTreesSpawned < burstTreesTarget && !Vars.net.client()) {
-                    if (trySpawnNormalTreeNearMain(true)) {
-                        burstTreesSpawned++;
-                    }
+                    if (trySpawnNormalTreeNearMain(true)) burstTreesSpawned++;
                 }
                 if (entranceTimer >= 85f && mainAppearProgress < 1f) {
-                    mainAppearProgress = Math.min(1f, mainAppearProgress + delta() / 65f);
+                    mainAppearProgress = Math.min(1f, mainAppearProgress + Time.delta / 65f);
                 }
             }
 
-            damageTimer += delta();
+            // Scaling Damage Aura
+            damageTimer += Time.delta;
             if (damageTimer >= damageInterval) {
                 damageTimer -= damageInterval;
                 float sec = damageInterval / 60f;
-                float hitDamage = neighborDamagePerSec * sec;
+                float scaledDps = unitAuraDps * SpreadSystem.forestMultiplier;
+                float hitDamage = scaledDps * sec;
                 hitIds.clear();
 
                 for (int dx = -2; dx <= 3; dx++) {
@@ -221,7 +189,6 @@ public class SpreadMainTreeBlock extends Block {
                             if (hitIds.add(other.id)) {
                                 boolean touching = dx >= -1 && dx <= 2 && dy >= -1 && dy <= 2;
                                 other.damage(touching ? hitDamage : hitDamage * 0.5f);
-                                SpreadSystem.infectBuilding(other, touching ? 0.55f : 0.25f);
                             }
                         }
                     }
@@ -229,22 +196,25 @@ public class SpreadMainTreeBlock extends Block {
 
                 Units.nearbyEnemies(SpreadSystem.SPREAD_TEAM, x, y, unitAuraRange, u -> {
                     if (u.within(x, y, unitAuraRange)) {
-                        u.damage(unitAuraDps * sec);
-                        SpreadSystem.applyUnitCorruption(u, 2);
+                        u.damage(hitDamage);
+                        u.apply(ModStatuses.spreadCorruption, 60f * 4.5f);
                     }
                 });
             }
 
+            // Heartbeat Spread Check
+            if (!SpreadSystem.isBeating) return;
+
             int totalTrees = SpreadSystem.normalTrees.size + SpreadSystem.mainTrees.size * 10;
             float currentInterval = baseSpreadInterval * (1f + totalTrees / 140f);
 
-            floorTimer += delta();
+            floorTimer += Time.delta;
             if (floorTimer >= currentInterval) {
                 floorTimer -= currentInterval;
                 if (!Vars.net.client()) {
                     for (int i = 0; i < 4; i++) {
-                        int dx = Mathf.random(-9, 9);
-                        int dy = Mathf.random(-9, 9);
+                        int dx = Mathf.random(-12, 12); // Expanded radius
+                        int dy = Mathf.random(-12, 12);
                         Tile dest = Vars.world.tile(tile.x + dx, tile.y + dy);
                         if (dest != null && !SpreadSystem.isInfectedFloor(dest) && SpreadSystem.canSpreadHere(dest)) {
                             SpreadSystem.infectTile(dest, 0.22f, i == 0 && Mathf.chance(0.35f));
@@ -254,7 +224,7 @@ public class SpreadMainTreeBlock extends Block {
                 }
             }
 
-            treeTimer += delta();
+            treeTimer += Time.delta;
             if (treeTimer >= currentInterval * 1.25f) {
                 treeTimer -= currentInterval * 1.25f;
                 if (!Vars.net.client() && SpreadSystem.normalTrees.size < SpreadSystem.MAX_NORMAL_TREES) {
@@ -262,7 +232,7 @@ public class SpreadMainTreeBlock extends Block {
                 }
             }
 
-            turretTimer += delta();
+            turretTimer += Time.delta;
             if (turretTimer >= 240f) {
                 turretTimer = 0f;
                 if (!Vars.net.client() && SpreadSystem.turrets.size < SpreadSystem.MAX_TURRETS) {
@@ -270,12 +240,10 @@ public class SpreadMainTreeBlock extends Block {
                 }
             }
 
-            daggerTimer += delta();
+            daggerTimer += Time.delta;
             if (daggerTimer >= 210f) {
                 daggerTimer = 0f;
-                if (!Vars.net.client()) {
-                    SpreadSystem.trySpawnDaggerAtTree(this);
-                }
+                if (!Vars.net.client()) SpreadSystem.trySpawnDaggerAtTree(this);
             }
         }
 
@@ -298,18 +266,10 @@ public class SpreadMainTreeBlock extends Block {
                 int dx = Mathf.random(-9, 9);
                 int dy = Mathf.random(-9, 9);
                 if (Math.abs(dx) < 5 && Math.abs(dy) < 5) continue;
-
                 Tile dest = Vars.world.tile(tile.x + dx, tile.y + dy);
-                if (dest != null
-                    && dest.block() == Blocks.air
-                    && dest.floor() != null && dest.floor().placeableOn && !dest.isDeep()
-                    && SpreadSystem.canSpreadHere(dest)
-                    && SpreadSystem.isInfectedFloor(dest)
-                    && SpreadSystem.isSpaceClearForNormalTree(dest, 5)) {
+                if (dest != null && dest.block() == Blocks.air && dest.floor() != null && dest.floor().placeableOn && !dest.isDeep()
+                    && SpreadSystem.canSpreadHere(dest) && SpreadSystem.isInfectedFloor(dest) && SpreadSystem.isSpaceClearForNormalTree(dest, 5)) {
                     dest.setBlock(ModBlocks.spreadTree, SpreadSystem.SPREAD_TEAM);
-                    if (slowFade && dest.build instanceof SpreadTreeBuild tb) {
-                        tb.startSlowAppear();
-                    }
                     SpreadTreeBlock.spreadGrowEffect.at(dest.worldx(), dest.worldy());
                     return true;
                 }
@@ -322,10 +282,8 @@ public class SpreadMainTreeBlock extends Block {
                 int dx = Mathf.random(-5, 5);
                 int dy = Mathf.random(-5, 5);
                 if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) continue;
-
                 Tile dest = Vars.world.tile(tile.x + dx, tile.y + dy);
-                if (dest != null && dest.block() == Blocks.air && SpreadSystem.isInfectedFloor(dest)
-                    && SpreadSystem.isTurretSpaceClear(dest, 3)) {
+                if (dest != null && dest.block() == Blocks.air && SpreadSystem.isInfectedFloor(dest) && SpreadSystem.isTurretSpaceClear(dest, 3)) {
                     dest.setBlock(ModBlocks.spreadTurret1, SpreadSystem.SPREAD_TEAM);
                     SpreadTreeBlock.spreadGrowEffect.at(dest.worldx(), dest.worldy());
                     return;
@@ -334,28 +292,8 @@ public class SpreadMainTreeBlock extends Block {
         }
 
         @Override
-        public boolean collision(Bullet other) {
-            boolean hit = super.collision(other);
-            if (hit && other != null && isValid() && isFireBullet(other.type())) {
-                float extra = other.damage() * other.type().buildingDamage(other) * (fireDamageMultiplier - 1f);
-                damage(extra);
-                SpreadTreeBlock.spreadBurnEffect.at(other.x, other.y);
-            }
-            return hit;
-        }
-
-        private boolean isFireBullet(BulletType type) {
-            if (type == null) return false;
-            return type instanceof FireBulletType
-                || type.incendAmount > 0
-                || type.status == StatusEffects.burning
-                || type.status == StatusEffects.melting;
-        }
-
-        @Override
         public void draw() {
             if (mainAppearProgress <= 0.01f) return;
-
             TextureRegion canopy = mainBranches.found() ? mainBranches : region;
             float appearScl = Mathf.lerp(0.2f, 1f, mainAppearProgress);
             float breathe = SpreadSystem.breatheScale(id * 15f, 56f, 0.03f) * appearScl;
@@ -363,11 +301,9 @@ public class SpreadMainTreeBlock extends Block {
             if (canopy.found()) {
                 float cw = canopy.width * canopy.scl() * breathe;
                 float ch = canopy.height * canopy.scl() * breathe;
-
                 Draw.z(Layer.blockOver);
                 Draw.color(0f, 0f, 0f, 0.34f * mainAppearProgress);
                 Draw.rect(canopy, x - 9f, y - 9f, cw, ch, randomAngle);
-
                 Draw.z(Layer.power + 3f);
                 Draw.color(1f, 1f, 1f, mainAppearProgress);
                 Draw.rect(canopy, x, y, cw, ch, randomAngle);
@@ -375,18 +311,15 @@ public class SpreadMainTreeBlock extends Block {
 
             float beat = SpreadSystem.heartBeatAlpha;
             TextureRegion activeHeart = (beat > 0.35f && heart2.found()) ? heart2 : heart1;
-
             if (activeHeart.found()) {
                 Draw.z(Layer.power + 3.2f);
                 float hw = activeHeart.width * activeHeart.scl() * breathe;
                 float hh = activeHeart.height * activeHeart.scl() * breathe;
-
                 if (beat > 0.05f) {
                     float echoScale = 1f + (1f - beat) * 0.28f;
                     Draw.color(1f, 0.2f, 0.2f, beat * 0.45f * mainAppearProgress);
                     Draw.rect(activeHeart, x, y, hw * echoScale, hh * echoScale, randomAngle);
                 }
-
                 Draw.color(1f, 1f, 1f, mainAppearProgress);
                 Draw.rect(activeHeart, x, y, hw, hh, randomAngle);
             }
@@ -398,7 +331,6 @@ public class SpreadMainTreeBlock extends Block {
                 Draw.color(1f, 1f, 1f, mainAppearProgress);
                 Draw.rect(cage, x, y, gw, gh, randomAngle);
             }
-
             Draw.reset();
         }
     }

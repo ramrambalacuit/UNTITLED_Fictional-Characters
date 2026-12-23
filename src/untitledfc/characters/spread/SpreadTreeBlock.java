@@ -35,8 +35,8 @@ public class SpreadTreeBlock extends Block {
     private static final int[] dirX = {-1, 0, 1, -1, 1, -1, 0, 1};
     private static final int[] dirY = {-1, -1, -1, 0, 0, 1, 1, 1};
 
-    public float baseSpreadInterval = 42f;    // Balanced killable spread pace
-    public float treeSpawnInterval = 240f;    // ~4 seconds between tree sprouts
+    public float baseSpreadInterval = 22f;    // Balanced killable spread pace
+    public float treeSpawnInterval = 135f;    // ~4 seconds between tree sprouts
     public float damageInterval = 15f;
     public float neighborDamagePerSec = 90f;
     public float unitAuraRange = 44f;
@@ -226,7 +226,7 @@ public class SpreadTreeBlock extends Block {
             }
 
             int totalTrees = SpreadSystem.normalTrees.size + SpreadSystem.mainTrees.size * 10;
-            float sizeSlowdown = 1f + (totalTrees / 120f);
+            float sizeSlowdown = 1f + (totalTrees / 450f);
             float currentFloorInt = baseSpreadInterval * sizeSlowdown;
 
             if (SpreadSystem.isBeating) {

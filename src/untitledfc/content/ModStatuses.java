@@ -2,9 +2,7 @@ package untitledfc.content;
 
 import arc.graphics.Color;
 import mindustry.content.Fx;
-import mindustry.gen.Unit;
 import mindustry.type.StatusEffect;
-import untitledfc.characters.spread.SpreadSystem;
 
 public class ModStatuses {
     public static StatusEffect spreadCorruption;
@@ -18,13 +16,7 @@ public class ModStatuses {
             damage = 1.1f;
             color = Color.valueOf("4a0606");
             effect = Fx.none;
-        }
-
-            @Override
-            public void draw(Unit unit, float time) {
-                SpreadSystem.drawUnitWraps(unit);
-            }
-        };
+        }};
 
         spreadRootTrap = new StatusEffect("spread-root-trap") {{
             localizedName = "Root Snare";

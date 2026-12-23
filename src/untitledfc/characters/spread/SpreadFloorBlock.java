@@ -11,7 +11,7 @@ public class SpreadFloorBlock extends OverlayFloor {
     public SpreadFloorBlock(String name) {
         super(name);
         localizedName = "[#6b0b0b]Nosoi Roots[]";
-        variants = 0; // Single 75x75 sprite: spread-floor.png
+        variants = 0;
         needsSurface = false;
     }
 
@@ -21,15 +21,9 @@ public class SpreadFloorBlock extends OverlayFloor {
         rootSprite = Core.atlas.find("untitled-fictional-characters-spread-floor");
         if (!rootSprite.found()) rootSprite = Core.atlas.find("spread-floor");
         if (!rootSprite.found()) rootSprite = Core.atlas.find("untitled-fictional-characters-spread-floor1");
-        if (rootSprite.found()) {
-            region = rootSprite;
-            uiIcon = rootSprite;
-            fullIcon = rootSprite;
-        }
+        if (rootSprite.found()) { region = rootSprite; uiIcon = rootSprite; fullIcon = rootSprite; }
     }
 
     @Override
-    public void drawBase(Tile tile) {
-        // Drawn by SpreadSystem for 4-way rotation, growth to 75x75, breathing, and red -> black ground.
-    }
+    public void drawBase(Tile tile) {}
 }

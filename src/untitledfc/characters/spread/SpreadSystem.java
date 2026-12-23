@@ -11,6 +11,7 @@ import arc.graphics.g2d.Lines;
 import arc.graphics.g2d.TextureRegion;
 import arc.math.Mathf;
 import arc.math.geom.Rect;
+import arc.math.geom.Vec2;
 import arc.struct.IntMap;
 import arc.struct.IntSeq;
 import arc.struct.Seq;
@@ -19,12 +20,17 @@ import arc.util.Tmp;
 import mindustry.Vars;
 import mindustry.content.Blocks;
 import mindustry.entities.Effect;
+import mindustry.game.EventType.ClientLoadEvent;
+import mindustry.game.EventType.DrawEvent;
+import mindustry.game.EventType.UpdateEvent;
 import mindustry.game.EventType.WorldLoadEvent;
 import mindustry.game.Team;
 import mindustry.gen.Building;
 import mindustry.gen.Groups;
+import mindustry.gen.Sounds;
 import mindustry.gen.Unit;
 import mindustry.graphics.Layer;
+import mindustry.ui.Fonts;
 import mindustry.world.Block;
 import mindustry.world.Tile;
 import untitledfc.characters.spread.SpreadMainTreeBlock.SpreadMainTreeBuild;
@@ -52,6 +58,7 @@ public class SpreadSystem {
     private static int infectedCount = 0;
     private static int frameCount = 0;
 
+    // Audio & Flash timing
     private static final float SONG_LENGTH_SEC = 170.5f;
     private static final float BEAT_PERIOD_SEC = 2.4f;
     private static final float HEART_START_SEC = 0.3f;
@@ -72,8 +79,17 @@ public class SpreadSystem {
 
     private static float songTimer = 0f;
     private static boolean wasAudible = false;
+    private static float floorTickTimer = 0f;
+    private static float unitTickTimer = 0f;
+    private static float spawnSoundCooldown = 0f;
     private static float mainTreeKillCooldown = 0f;
+    private static float daggerBatchTimer = 0f;
+    private static float mistTimer = 0f;
 
+    // World SPREAD pop-up words
+    private static final Seq<WorldWord> worldWords = new Seq<>();
+
+    // HDI Taunt Arc
     private static final String[] TAUNTS = {
         "WAKEFULNESS. THE ONLY PASSAGE, AND YOU CANNOT EVEN TELL WHEN YOU STEPPED THROUGH IT.",
         "YOUR CORE AND EXISTENCE WILL BE PART OF ME, UNTIL YOU FORGET WHERE YOU END AND I BEGIN.",
@@ -89,6 +105,17 @@ public class SpreadSystem {
     private static float tauntDirX = 0f;
     private static float tauntDirY = 0f;
     private static SpreadMainTreeBuild tauntSource = null;
+
+    // Mist effect
+    public static final Effect nosoiMistEffect = new Effect(110f, e -> {
+        Draw.color(0.16f, 0.02f, 0.02f, e.fout() * 0.24f);
+        Fill.circle(e.x + e.fin() * 10f, e.y + e.fin() * 5f, 7f + e.fin() * 10f);
+    }).layer(Layer.weather - 1f);
+
+    public static final Effect daggerSmokeEffect = new Effect(24f, e -> {
+        Draw.color(0.14f, 0.10f, 0.09f, e.fout() * 0.45f);
+        Fill.circle(e.x, e.y, 2.2f + e.fin() * 2.8f);
+    }).layer(Layer.groundUnit - 0.1f);
 
     public static class FloorState {
         public boolean infected;
@@ -106,23 +133,61 @@ public class SpreadSystem {
         public RespawnEntry(float x, float y) { this.x = x; this.y = y; }
     }
 
+    public static class WorldWord {
+        public float x, y, offX, offY, age;
+    }
+
     public static void init() {
         SPREAD_TEAM.name = "nosoi";
         SPREAD_TEAM.color.set(Color.valueOf("4a0606"));
 
         Events.on(WorldLoadEvent.class, e -> resetWorldState());
 
-        spreadTheme = loadSoundSafe("spread-theme");
-        spreadTalk = loadSoundSafe("spread-talk");
-        thrustSound = loadSoundSafe("infected-dagger-thrust");
-        mainDeathSound = loadSoundSafe("spread-main-death");
+        Events.on(ClientLoadEvent.class, e -> {
+            spreadTheme = loadSoundSafe("spread-theme");
+            spreadTalk = loadSoundSafe("spread-talk");
+            thrustSound = loadSoundSafe("infected-dagger-thrust");
+            mainDeathSound = loadSoundSafe("spread-main-death");
+
+            if (Vars.ui != null && Vars.ui.hudGroup != null) {
+                arc.scene.Element tauntLayer = new arc.scene.Element() {
+                    @Override
+                    public void draw() {
+                        if (!Vars.state.isGame()) return;
+                        drawTauntBoxOnUI(width, height);
+                        Draw.reset();
+                    }
+                };
+                tauntLayer.setFillParent(true);
+                tauntLayer.touchable = arc.scene.event.Touchable.disabled;
+                Vars.ui.hudGroup.addChild(tauntLayer);
+            }
+        });
+
+        Events.on(UpdateEvent.class, e -> {
+            if (!Vars.state.isGame()) return;
+            float dtSec = Time.delta / 60f;
+            updateFloors(dtSec);
+            updateMainTreeAudioAndFlash();
+            updateTauntLogic(dtSec);
+            updateMist(dtSec);
+            updateWorldWords(dtSec);
+            processDaggerRespawnWave();
+        });
+
+        Events.on(DrawEvent.class, e -> {
+            if (Vars.state.isGame()) {
+                drawVisibleInfectedFloors();
+                drawWorldWords();
+            }
+        });
     }
 
     private static Sound loadSoundSafe(String name) {
         try {
             Fi fi = Vars.tree.get("sounds/" + name + ".ogg");
             if (fi.exists()) return new Sound(fi);
-        } catch (Exception e) {}
+        } catch (Exception ex) {}
         return null;
     }
 
@@ -132,8 +197,11 @@ public class SpreadSystem {
         mainTrees.clear();
         turrets.clear();
         daggerRespawnQueue.clear();
+        worldWords.clear();
         infectedCount = 0;
         frameCount = 0;
+        activeTaunt = null;
+        tauntSource = null;
     }
 
     public static void updateForestMultiplier() {
@@ -224,6 +292,7 @@ public class SpreadSystem {
             if (!Vars.net.client()) {
                 tile.setOverlay(ModBlocks.spreadFloor);
             }
+            if (playSound) playSpawnFeedback(tile, false);
         } else {
             st.healTimer = 0f;
             st.corruption = Math.max(st.corruption, initialCorruption);
@@ -398,6 +467,12 @@ public class SpreadSystem {
         if (tauntCooldown > 0f) tauntCooldown -= dtSec;
 
         if (activeTaunt != null) {
+            if (tauntSource == null || !tauntSource.isValid()) {
+                activeTaunt = null;
+                tauntCooldown = 16f;
+                return;
+            }
+
             char c = activeTaunt.charAt(tauntCharsShown);
             if (c == ',' || c == '.') {
                 tauntTypeTimer += dtSec * 0.2f;
@@ -408,6 +483,9 @@ public class SpreadSystem {
             if (tauntTypeTimer >= 1f / 17f) {
                 tauntTypeTimer = 0f;
                 tauntCharsShown++;
+                if (spreadTalk != null && Mathf.chance(0.3f)) {
+                    spreadTalk.at(Core.camera.position.x, Core.camera.position.y, Mathf.random(0.92f, 1.08f), 0.6f);
+                }
                 if (tauntCharsShown >= activeTaunt.length()) {
                     tauntHoldTimer -= dtSec;
                     if (tauntHoldTimer <= 0f) {
@@ -457,27 +535,207 @@ public class SpreadSystem {
         }
     }
 
-    // --- MISSING METHODS ADDED ---
-    public static void registerTurret(SpreadTurretBuild turret) {
-        if (!turrets.contains(turret)) turrets.add(turret);
+    private static void drawTauntBoxOnUI(float screenW, float screenH) {
+        if (activeTaunt == null || tauntSource == null || !tauntSource.isValid()) return;
+
+        Tmp.v1.set(tauntSource.x, tauntSource.y);
+        Core.camera.project(Tmp.v1);
+        float sx = Tmp.v1.x;
+        float sy = Tmp.v1.y;
+        float cx = screenW / 2f;
+        float cy = screenH / 2f;
+        float angle = Mathf.angle(sx - cx, sy - cy);
+        float dist = Mathf.dst(sx, sy, cx, cy);
+        float maxDist = Math.min(screenW, screenH) / 2f - 60f;
+        float drawX = cx + Mathf.cosDeg(angle) * Math.min(dist, maxDist);
+        float drawY = cy + Mathf.sinDeg(angle) * Math.min(dist, maxDist);
+
+        Draw.color(Color.valueOf("8a0e0e"));
+        Lines.stroke(4f);
+        Lines.arc(drawX, drawY, 30f, angle - 45f, angle + 45f);
+        Lines.stroke(1f);
+
+        String shown = activeTaunt.substring(0, Math.min(tauntCharsShown, activeTaunt.length()));
+        if (shown.isEmpty()) return;
+
+        float prevX = Fonts.def.getScaleX();
+        float prevY = Fonts.def.getScaleY();
+        Fonts.def.getData().setScale(0.8f);
+        Fonts.def.setColor(0.92f, 0.22f, 0.22f, 1f);
+        Fonts.def.draw(shown, drawX + Mathf.cosDeg(angle) * 40f, drawY + Mathf.sinDeg(angle) * 40f, 0f, arc.util.Align.center, false);
+        Fonts.def.setColor(Color.white);
+        Fonts.def.getData().setScale(prevX, prevY);
     }
 
-    public static void unregisterTurret(SpreadTurretBuild turret) {
-        turrets.remove(turret);
+    private static void updateMist(float dtSec) {
+        mistTimer += dtSec;
+        if (mistTimer < 0.22f) return;
+        mistTimer = 0f;
+
+        if (!mainTrees.isEmpty()) {
+            SpreadMainTreeBuild m = mainTrees.random();
+            if (m != null && m.isValid()) {
+                nosoiMistEffect.at(m.x + Mathf.range(56f), m.y + Mathf.range(56f));
+            }
+        }
+        if (!normalTrees.isEmpty()) {
+            SpreadTreeBuild t = normalTrees.random();
+            if (t != null && t.isValid()) {
+                nosoiMistEffect.at(t.x + Mathf.range(36f), t.y + Mathf.range(36f));
+            }
+        }
+    }
+
+    private static void updateWorldWords(float dtSec) {
+        for (int i = worldWords.size - 1; i >= 0; i--) {
+            WorldWord w = worldWords.get(i);
+            w.age += dtSec;
+            if (w.age >= 1.1f) {
+                worldWords.remove(i);
+            }
+        }
+    }
+
+    private static void drawWorldWords() {
+        if (worldWords.isEmpty()) return;
+        Draw.z(Layer.flyingUnit + 2f);
+        float prevX = Fonts.def.getScaleX();
+        float prevY = Fonts.def.getScaleY();
+        Fonts.def.getData().setScale(0.26f);
+
+        for (int i = 0; i < worldWords.size; i++) {
+            WorldWord w = worldWords.get(i);
+            float alpha = 1f - Mathf.clamp(w.age / 1.1f, 0f, 1f);
+            float sx = w.x + w.offX + Mathf.range(0.6f);
+            float sy = w.y + w.offY + w.age * 10f;
+
+            Draw.color(1f, 1f, 1f, 0.9f * alpha);
+            Fill.rect(sx, sy, 28f, 9f);
+            Fonts.def.setColor(0.38f, 0.03f, 0.03f, alpha);
+            Fonts.def.draw("SPREAD", sx, sy + 2.2f, 0f, arc.util.Align.center, false);
+        }
+
+        Fonts.def.setColor(Color.white);
+        Fonts.def.getData().setScale(prevX, prevY);
+    }
+
+    private static void triggerSculkEdgeWave(Tile center, int radius, boolean canSpawnTree, boolean spawnMainTree) {
+        if (center == null) return;
+        Tile waveOrigin = center;
+        if (isInfectedFloor(center)) {
+            Tile edge = findNearestUninfectedEdge(center, 14);
+            if (edge != null) waveOrigin = edge;
+        }
+
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dy = -radius; dy <= radius; dy++) {
+                if (dx * dx + dy * dy > radius * radius) continue;
+                Tile t = Vars.world.tile(waveOrigin.x + dx, waveOrigin.y + dy);
+                if (t != null && canSpreadHere(t)) {
+                    infectTile(t, 0.3f, dx == 0 && dy == 0);
+                }
+            }
+        }
+
+        if (spawnMainTree && mainTrees.size < MAX_MAIN_TREES) {
+            if (waveOrigin.block() == Blocks.air && waveOrigin.floor() != null && waveOrigin.floor().placeableOn && !waveOrigin.isDeep()) {
+                evolveIntoMainTree(waveOrigin);
+                return;
+            }
+        }
+
+        if (canSpawnTree && normalTrees.size < MAX_NORMAL_TREES) {
+            for (int i = 0; i < 4; i++) {
+                Tile dest = Vars.world.tile(waveOrigin.x + Mathf.random(-2, 2), waveOrigin.y + Mathf.random(-2, 2));
+                if (dest != null && dest.block() == Blocks.air && dest.floor() != null && dest.floor().placeableOn
+                    && !dest.isDeep() && canSpreadHere(dest) && isSpaceClearForNormalTree(dest, 9)) {
+                    dest.setBlock(ModBlocks.spreadTree, SPREAD_TEAM);
+                    SpreadTreeBlock.spreadGrowEffect.at(dest.worldx(), dest.worldy());
+                    break;
+                }
+            }
+        }
+    }
+
+    private static Tile findNearestUninfectedEdge(Tile start, int maxRadius) {
+        for (int r = 1; r <= maxRadius; r++) {
+            for (int tries = 0; tries < 8; tries++) {
+                int dx = Mathf.random(-r, r);
+                int dy = Mathf.random(-r, r);
+                Tile t = Vars.world.tile(start.x + dx, start.y + dy);
+                if (t != null && !isInfectedFloor(t) && canSpreadHere(t) && t.floor() != null && t.floor().placeableOn && !t.isDeep()) {
+                    return t;
+                }
+            }
+        }
+        return null;
+    }
+
+    public static void playSpawnFeedback(Tile tile, boolean isMain) {
+        if (Vars.headless) return;
+        float wx = tile.worldx();
+        float wy = tile.worldy();
+        if (spawnSoundCooldown <= 0f) {
+            Sounds.plantBreak.at(wx, wy, isMain ? 0.85f : 1.05f, isMain ? 0.9f : 0.45f);
+            spawnSoundCooldown = isMain ? 0f : 0.14f;
+        }
+        if (Mathf.within(Core.camera.position.x, Core.camera.position.y, wx, wy, 420f)) {
+            Effect.shake(isMain ? 5f : 1.5f, isMain ? 16f : 6f, wx, wy);
+        }
     }
 
     public static void playThrustSound(float x, float y) {
         if (Vars.headless) return;
-        if (thrustSound != null) {
-            thrustSound.at(x, y);
-        } else {
-            mindustry.gen.Sounds.plantBreak.at(x, y, 1.4f, 0.55f);
-        }
+        if (thrustSound != null) thrustSound.at(x, y);
+        else Sounds.plantBreak.at(x, y, 1.4f, 0.55f);
     }
 
     public static void spawnDaggerSmoke(Unit unit) {
-        if (Vars.headless) return;
-        // Simple smoke effect using existing effect
+        if (Vars.headless || !Mathf.chanceDelta(0.35)) return;
+        daggerSmokeEffect.at(unit.x + Mathf.range(3f), unit.y + Mathf.range(3f));
+    }
+
+    public static void spawnWorldSpreadWord(float wx, float wy) {
+        if (Vars.headless || worldWords.size > 12) return;
+        WorldWord w = new WorldWord();
+        w.x = wx; w.y = wy;
+        w.offX = Mathf.range(10f);
+        w.offY = Mathf.random(6f, 14f);
+        w.age = 0f;
+        worldWords.add(w);
+    }
+
+    public static int getMaxDaggerCap() { return mainTrees.size * 5; }
+
+    public static int countLivingDaggers() {
+        int c = 0;
+        for (Unit u : Groups.unit) {
+            if (u.team == SPREAD_TEAM && u.type == ModUnits.infectedDagger && !u.dead) c++;
+        }
+        return c;
+    }
+
+    public static void trySpawnDaggerAtTree(Building tree) {
+        if (tree == null || countLivingDaggers() >= getMaxDaggerCap()) return;
+        if (ModUnits.infectedDagger == null) return;
+        Unit u = ModUnits.infectedDagger.spawn(SPREAD_TEAM, tree.x + Mathf.range(14f), tree.y + Mathf.range(14f));
+        if (u != null) SpreadTreeBlock.spreadGrowEffect.at(u.x, u.y);
+    }
+
+    private static void processDaggerRespawnWave() {
+        if (daggerRespawnQueue.isEmpty()) return;
+        if (mainTrees.isEmpty() && normalTrees.isEmpty()) { daggerRespawnQueue.clear(); return; }
+        int cap = getMaxDaggerCap();
+        int living = countLivingDaggers();
+        while (!daggerRespawnQueue.isEmpty() && living < cap) {
+            RespawnEntry entry = daggerRespawnQueue.pop();
+            Building nearest = findNearestTree(entry.x, entry.y);
+            if (nearest == null) break;
+            if (ModUnits.infectedDagger != null) {
+                Unit u = ModUnits.infectedDagger.spawn(SPREAD_TEAM, nearest.x + Mathf.range(12f), nearest.y + Mathf.range(12f));
+                if (u != null) living++;
+            }
+        }
     }
 
     public static Building findNearestTree(float wx, float wy) {
@@ -500,25 +758,39 @@ public class SpreadSystem {
         return best;
     }
 
-    public static int getMaxDaggerCap() {
-        return mainTrees.size * 5;
+    public static boolean canEvolveMainTree(Tile center, boolean obeyCooldown) {
+        if (obeyCooldown && mainTreeKillCooldown > 0f) return false;
+        if (normalTrees.size < 18) return false;
+        if (mainTrees.size >= MAX_MAIN_TREES) return false;
+        if (center == null || center.block() == ModBlocks.spreadMainTree) return false;
+        float wx = center.worldx(); float wy = center.worldy();
+        for (int i = 0; i < mainTrees.size; i++) {
+            SpreadMainTreeBuild m = mainTrees.get(i);
+            if (m != null && m.isValid() && Mathf.within(wx, wy, m.x, m.y, 24f * 8f)) return false;
+        }
+        int infectedAround = 0;
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dy = -2; dy <= 2; dy++) {
+                Tile t = Vars.world.tile(center.x + dx, center.y + dy);
+                if (t == null || t.isDeep() || t.floor() == null || !t.floor().placeableOn) return false;
+                if (t.block() != Blocks.air && t.block() != ModBlocks.spreadTree) return false;
+                if (isInfectedFloor(t)) infectedAround++;
+            }
+        }
+        return infectedAround >= 18;
     }
 
-    public static int countLivingDaggers() {
-        int c = 0;
-        for (Unit u : Groups.unit) {
-            if (u.team == SPREAD_TEAM && u.type == ModUnits.infectedDagger && !u.dead) c++;
+    public static void evolveIntoMainTree(Tile center) {
+        if (center == null) return;
+        for (int dx = -4; dx <= 4; dx++) {
+            for (int dy = -4; dy <= 4; dy++) {
+                Tile t = Vars.world.tile(center.x + dx, center.y + dy);
+                if (t != null && t != center && t.build instanceof SpreadTreeBuild) t.build.kill();
+            }
         }
-        return c;
-    }
-
-    public static void trySpawnDaggerAtTree(Building tree) {
-        if (tree == null || countLivingDaggers() >= getMaxDaggerCap()) return;
-        if (ModUnits.infectedDagger == null) return;
-        Unit u = ModUnits.infectedDagger.spawn(SPREAD_TEAM, tree.x + Mathf.range(14f), tree.y + Mathf.range(14f));
-        if (u != null) {
-            SpreadTreeBlock.spreadGrowEffect.at(u.x, u.y);
-        }
+        center.setBlock(ModBlocks.spreadMainTree, SPREAD_TEAM);
+        if (center.build instanceof SpreadMainTreeBuild mb) mb.skipEntranceAnim();
+        SpreadTreeBlock.spreadGrowEffect.at(center.worldx(), center.worldy());
     }
 
     public static float breatheScale(float offset, float period, float amount) {
@@ -526,8 +798,7 @@ public class SpreadSystem {
     }
 
     private static boolean hasLivingTreeNear(Tile tile) {
-        float wx = tile.worldx();
-        float wy = tile.worldy();
+        float wx = tile.worldx(); float wy = tile.worldy();
         for (int i = 0; i < normalTrees.size; i++) {
             SpreadTreeBuild t = normalTrees.get(i);
             if (t != null && t.isValid() && Mathf.within(wx, wy, t.x, t.y, 4.8f * 8f)) return true;
@@ -541,23 +812,28 @@ public class SpreadSystem {
 
     public static boolean isSpaceClearForNormalTree(Tile dest, int minTileGap) {
         float minDst = minTileGap * 8f;
-        float wx = dest.worldx();
-        float wy = dest.worldy();
+        float wx = dest.worldx(); float wy = dest.worldy();
         for (int i = 0; i < normalTrees.size; i++) {
             SpreadTreeBuild t = normalTrees.get(i);
             if (t != null && t.isValid() && Mathf.within(wx, wy, t.x, t.y, minDst)) return false;
+        }
+        for (int i = 0; i < mainTrees.size; i++) {
+            SpreadMainTreeBuild m = mainTrees.get(i);
+            if (m != null && m.isValid() && Mathf.within(wx, wy, m.x, m.y, (minTileGap + 3) * 8f)) return false;
         }
         return true;
     }
 
     public static boolean isTurretSpaceClear(Tile dest, int minTileGap) {
         float minDst = minTileGap * 8f;
-        float wx = dest.worldx();
-        float wy = dest.worldy();
+        float wx = dest.worldx(); float wy = dest.worldy();
         for (int i = 0; i < turrets.size; i++) {
             SpreadTurretBuild t = turrets.get(i);
             if (t != null && t.isValid() && Mathf.within(wx, wy, t.x, t.y, minDst)) return false;
         }
         return true;
     }
+
+    public static void registerTurret(SpreadTurretBuild turret) { if (!turrets.contains(turret)) turrets.add(turret); }
+    public static void unregisterTurret(SpreadTurretBuild turret) { turrets.remove(turret); }
 }

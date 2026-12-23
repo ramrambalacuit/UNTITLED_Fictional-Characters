@@ -40,10 +40,10 @@ public class SpreadTurretBlock extends Block {
     public float fireDamageMultiplier = 3f;
 
     public TextureRegion baseRegion;
-    public TextureRegion topRegion1, topRegion2, topRegion3; // 3 random tops
+    public TextureRegion topRegion1, topRegion2, topRegion3;
     public TextureRegion iconRegion;
 
-    public static final BulletType thornSpike = new BasicBulletType(5.6f, 14f) {{ // Base damage scaled later
+    public static final BulletType thornSpike = new BasicBulletType(5.6f, 14f) {{
         width = 7f; height = 13f; lifetime = 26f;
         pierce = true; pierceBuilding = true; pierceCap = 3;
         frontColor = Color.valueOf("7a1212"); backColor = Color.valueOf("2e1b14");
@@ -60,7 +60,7 @@ public class SpreadTurretBlock extends Block {
         breakable = true; rebuildable = false; clipSize = 64f;
         hasShadow = false; drawTeamOverlay = false; targetable = true;
         flags = EnumSet.of(BlockFlag.turret); priority = TargetPriority.turret;
-        category = Category.turret; buildVisibility = BuildVisibility.hidden; // Hidden, no icon
+        category = Category.turret; buildVisibility = BuildVisibility.hidden;
         breakSound = Sounds.plantBreak; destroySound = Sounds.plantBreak;
         destroyEffect = SpreadTreeBlock.spreadBreakEffect; breakEffect = SpreadTreeBlock.spreadBreakEffect;
     }
@@ -90,23 +90,17 @@ public class SpreadTurretBlock extends Block {
         private int topVariant = 0;
 
         @Override
-        public void created() {
-            super.created();
-            topVariant = Mathf.random(1, 3); // Pick 1, 2, or 3
-        }
+        public void created() { super.created(); topVariant = Mathf.random(1, 3); }
 
         @Override
         public void add() {
             super.add();
             Time.run(1f, () -> { if (isValid()) changeTeam(SpreadSystem.SPREAD_TEAM); });
-            SpreadSystem.registerTurret(this); // Ensure this method exists in SpreadSystem or remove if unused
+            SpreadSystem.registerTurret(this);
         }
 
         @Override
-        public void remove() {
-            super.remove();
-            // SpreadSystem.unregisterTurret(this);
-        }
+        public void remove() { super.remove(); SpreadSystem.unregisterTurret(this); }
 
         @Override
         public void updateTile() {
@@ -133,12 +127,8 @@ public class SpreadTurretBlock extends Block {
                 turretRot = Angles.moveToward(turretRot, aimAngle, rotateSpeed * Time.delta);
                 if (Angles.within(turretRot, aimAngle, 18f)) {
                     activeBurstTime += Time.delta; shotTimer += Time.delta;
-                    if (shotTimer >= shotInterval) {
-                        shotTimer -= shotInterval; fireTwoSpikes();
-                    }
-                    if (activeBurstTime >= burstDuration) {
-                        activeBurstTime = 0f; shotTimer = 0f; cooldownTimer = cooldownDuration;
-                    }
+                    if (shotTimer >= shotInterval) { shotTimer -= shotInterval; fireTwoSpikes(); }
+                    if (activeBurstTime >= burstDuration) { activeBurstTime = 0f; shotTimer = 0f; cooldownTimer = cooldownDuration; }
                 }
             } else if (activeBurstTime > 0f) { activeBurstTime = 0f; shotTimer = 0f; }
         }
@@ -146,8 +136,8 @@ public class SpreadTurretBlock extends Block {
         private void fireTwoSpikes() {
             recoilSpring = 1f;
             if (!Vars.net.client()) {
-                float scaledDmg = 14f * SpreadSystem.forestMultiplier; // Scaling damage
-                thornSpike.damage = scaledDmg; 
+                float scaledDmg = 14f * SpreadSystem.forestMultiplier;
+                thornSpike.damage = scaledDmg;
                 for (int i = 0; i < 2; i++) {
                     float spreadAngle = turretRot + Mathf.range(inaccuracy);
                     Tmp.v1.trns(spreadAngle, 5f);
@@ -168,12 +158,27 @@ public class SpreadTurretBlock extends Block {
         }
 
         @Override
+        public boolean collision(Bullet other) {
+            boolean hit = super.collision(other);
+            if (hit && other != null && isValid() && isFireBullet(other.type())) {
+                float extra = other.damage() * other.type().buildingDamage(other) * (fireDamageMultiplier - 1f);
+                damage(extra);
+                SpreadTreeBlock.spreadBurnEffect.at(other.x, other.y);
+            }
+            return hit;
+        }
+
+        private boolean isFireBullet(BulletType type) {
+            if (type == null) return false;
+            return type instanceof FireBulletType || type.incendAmount > 0 || type.status == StatusEffects.burning || type.status == StatusEffects.melting;
+        }
+
+        @Override
         public void draw() {
             float breathe = SpreadSystem.breatheScale(id * 5f, 48f, 0.04f);
             Draw.z(Layer.turret - 0.1f);
-            if (baseRegion.found()) {
-                Draw.rect(baseRegion, x, y, baseRegion.width * baseRegion.scl() * breathe, baseRegion.height * baseRegion.scl() * breathe);
-            }
+            if (baseRegion.found()) Draw.rect(baseRegion, x, y, baseRegion.width * baseRegion.scl() * breathe, baseRegion.height * baseRegion.scl() * breathe);
+            
             Draw.z(Layer.turret);
             TextureRegion top = topVariant == 1 ? topRegion1 : (topVariant == 2 ? topRegion2 : topRegion3);
             if (top.found()) {

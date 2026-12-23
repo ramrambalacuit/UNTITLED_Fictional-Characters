@@ -11,7 +11,6 @@ import arc.graphics.g2d.Lines;
 import arc.graphics.g2d.TextureRegion;
 import arc.math.Mathf;
 import arc.math.geom.Rect;
-import arc.math.geom.Vec2;
 import arc.struct.IntMap;
 import arc.struct.IntSeq;
 import arc.struct.Seq;
@@ -21,8 +20,7 @@ import mindustry.Vars;
 import mindustry.content.Blocks;
 import mindustry.entities.Effect;
 import mindustry.game.EventType.ClientLoadEvent;
-import mindustry.game.EventType.DrawEvent;
-import mindustry.game.EventType.UpdateEvent;
+import mindustry.game.EventType.Trigger;
 import mindustry.game.EventType.WorldLoadEvent;
 import mindustry.game.Team;
 import mindustry.gen.Building;
@@ -58,7 +56,6 @@ public class SpreadSystem {
     private static int infectedCount = 0;
     private static int frameCount = 0;
 
-    // Audio & Flash timing
     private static final float SONG_LENGTH_SEC = 170.5f;
     private static final float BEAT_PERIOD_SEC = 2.4f;
     private static final float HEART_START_SEC = 0.3f;
@@ -79,17 +76,12 @@ public class SpreadSystem {
 
     private static float songTimer = 0f;
     private static boolean wasAudible = false;
-    private static float floorTickTimer = 0f;
-    private static float unitTickTimer = 0f;
     private static float spawnSoundCooldown = 0f;
     private static float mainTreeKillCooldown = 0f;
-    private static float daggerBatchTimer = 0f;
     private static float mistTimer = 0f;
 
-    // World SPREAD pop-up words
     private static final Seq<WorldWord> worldWords = new Seq<>();
 
-    // HDI Taunt Arc
     private static final String[] TAUNTS = {
         "WAKEFULNESS. THE ONLY PASSAGE, AND YOU CANNOT EVEN TELL WHEN YOU STEPPED THROUGH IT.",
         "YOUR CORE AND EXISTENCE WILL BE PART OF ME, UNTIL YOU FORGET WHERE YOU END AND I BEGIN.",
@@ -106,7 +98,6 @@ public class SpreadSystem {
     private static float tauntDirY = 0f;
     private static SpreadMainTreeBuild tauntSource = null;
 
-    // Mist effect
     public static final Effect nosoiMistEffect = new Effect(110f, e -> {
         Draw.color(0.16f, 0.02f, 0.02f, e.fout() * 0.24f);
         Fill.circle(e.x + e.fin() * 10f, e.y + e.fin() * 5f, 7f + e.fin() * 10f);
@@ -164,7 +155,8 @@ public class SpreadSystem {
             }
         });
 
-        Events.on(UpdateEvent.class, e -> {
+        // VERIFIED: Trigger.update / Trigger.draw (there is NO UpdateEvent/DrawEvent class)
+        Events.run(Trigger.update, () -> {
             if (!Vars.state.isGame()) return;
             float dtSec = Time.delta / 60f;
             updateFloors(dtSec);
@@ -175,7 +167,7 @@ public class SpreadSystem {
             processDaggerRespawnWave();
         });
 
-        Events.on(DrawEvent.class, e -> {
+        Events.run(Trigger.draw, () -> {
             if (Vars.state.isGame()) {
                 drawVisibleInfectedFloors();
                 drawWorldWords();
@@ -469,17 +461,16 @@ public class SpreadSystem {
         if (activeTaunt != null) {
             if (tauntSource == null || !tauntSource.isValid()) {
                 activeTaunt = null;
+                tauntSource = null;
                 tauntCooldown = 16f;
                 return;
             }
-
             char c = activeTaunt.charAt(tauntCharsShown);
             if (c == ',' || c == '.') {
                 tauntTypeTimer += dtSec * 0.2f;
             } else {
                 tauntTypeTimer += dtSec;
             }
-
             if (tauntTypeTimer >= 1f / 17f) {
                 tauntTypeTimer = 0f;
                 tauntCharsShown++;
@@ -574,15 +565,11 @@ public class SpreadSystem {
 
         if (!mainTrees.isEmpty()) {
             SpreadMainTreeBuild m = mainTrees.random();
-            if (m != null && m.isValid()) {
-                nosoiMistEffect.at(m.x + Mathf.range(56f), m.y + Mathf.range(56f));
-            }
+            if (m != null && m.isValid()) nosoiMistEffect.at(m.x + Mathf.range(56f), m.y + Mathf.range(56f));
         }
         if (!normalTrees.isEmpty()) {
             SpreadTreeBuild t = normalTrees.random();
-            if (t != null && t.isValid()) {
-                nosoiMistEffect.at(t.x + Mathf.range(36f), t.y + Mathf.range(36f));
-            }
+            if (t != null && t.isValid()) nosoiMistEffect.at(t.x + Mathf.range(36f), t.y + Mathf.range(36f));
         }
     }
 
@@ -590,9 +577,7 @@ public class SpreadSystem {
         for (int i = worldWords.size - 1; i >= 0; i--) {
             WorldWord w = worldWords.get(i);
             w.age += dtSec;
-            if (w.age >= 1.1f) {
-                worldWords.remove(i);
-            }
+            if (w.age >= 1.1f) worldWords.remove(i);
         }
     }
 
@@ -631,9 +616,7 @@ public class SpreadSystem {
             for (int dy = -radius; dy <= radius; dy++) {
                 if (dx * dx + dy * dy > radius * radius) continue;
                 Tile t = Vars.world.tile(waveOrigin.x + dx, waveOrigin.y + dy);
-                if (t != null && canSpreadHere(t)) {
-                    infectTile(t, 0.3f, dx == 0 && dy == 0);
-                }
+                if (t != null && canSpreadHere(t)) infectTile(t, 0.3f, dx == 0 && dy == 0);
             }
         }
 

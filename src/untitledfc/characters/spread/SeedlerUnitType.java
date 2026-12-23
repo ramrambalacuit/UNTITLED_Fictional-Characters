@@ -7,7 +7,11 @@ import arc.graphics.g2d.TextureRegion;
 import arc.math.Mathf;
 import arc.util.Time;
 import mindustry.content.Fx;
+import mindustry.content.StatusEffects;
+import mindustry.entities.Fires;
 import mindustry.entities.bullet.BasicBulletType;
+import mindustry.gen.LegsUnit;
+import mindustry.gen.Sounds;
 import mindustry.gen.Unit;
 import mindustry.graphics.Layer;
 import mindustry.type.UnitType;
@@ -15,23 +19,55 @@ import mindustry.type.Weapon;
 import untitledfc.content.ModStatuses;
 
 public class SeedlerUnitType extends UnitType {
-    public TextureRegion[] bodies = new TextureRegion[4];
-    public TextureRegion leg, legBase, foot, tentacle1, tentacle2;
+    public final TextureRegion[] bodyVariants = new TextureRegion[4];
+    public TextureRegion tentacle1;
+    public TextureRegion tentacle2;
 
-    public SeedlerUnitType(String name) {
+    public SeedlerUnitType(String name, int legs, boolean hideFromMenu) {
         super(name);
-        localizedName = "[#3C2B1A]Seedler[]";
-        health = 50; speed = 0.8f; hitSize = 6f; range = 24f;
-        rotateSpeed = 12f; drawCell = false; targetAir = false; targetGround = true;
+        localizedName = "[#6b0b0b]SEEDLER[]";
+        constructor = LegsUnit::create;
+        aiController = InfectedMeleeAI::new;
+
+        hidden = hideFromMenu;
+        health = 50f;
+        armor = 0f;
+        speed = 0.92f;
+        hitSize = 7f;
+        range = 14f;
+        rotateSpeed = 8f;
         useUnitCap = false;
-        legCount = 4; legLength = 12f; legBaseOffset = 8f; legStraightness = 0.3f; legExtension = -2f;
+        drawCell = false;
+        targetAir = false;
+        targetGround = true;
+
+        // Spider leg calibration (~24-32px sprites)
+        legCount = legs;
+        legLength = 10f;
+        legBaseOffset = 6f;
+        legExtension = -4f;
+        legSpeed = 0.28f;
+        legGroupSize = 2;
+        rippleScale = 0.1f;
 
         weapons.add(new Weapon("seedler-bite") {{
-            x = 0f; y = 0f; mirror = false; reload = 20f; shootCone = 360f;
-            bullet = new BasicBulletType(0f, 10f) {{
-                width = 0f; height = 0f; lifetime = 1f; hitSize = 12f;
-                status = ModStatuses.spreadCorruption; statusDuration = 180f;
-                shootEffect = Fx.none; smokeEffect = Fx.none; hitEffect = Fx.none; despawnEffect = Fx.none;
+            x = 0f;
+            y = 0f;
+            mirror = false;
+            reload = 36f;
+            shootCone = 360f;
+            shootSound = Sounds.none;
+            bullet = new BasicBulletType(3.5f, 8f) {{
+                width = 0f;
+                height = 0f;
+                lifetime = 5f;
+                hitSize = 8f;
+                status = ModStatuses.spreadCorruption;
+                statusDuration = 180f;
+                shootEffect = Fx.none;
+                smokeEffect = Fx.none;
+                hitEffect = SpreadTreeBlock.spreadDecayEffect;
+                despawnEffect = Fx.none;
             }};
         }});
     }
@@ -39,26 +75,88 @@ public class SeedlerUnitType extends UnitType {
     @Override
     public void load() {
         super.load();
-        for(int i=0; i<4; i++) { bodies[i] = Core.atlas.find("untitled-fictional-characters-seedler" + (i+1)); if(!bodies[i].found()) bodies[i] = Core.atlas.find("seedler" + (i+1)); }
-        leg = findSprite("seedler-leg"); legBase = findSprite("seedler-leg-base");
-        foot = findSprite("seedler-foot"); tentacle1 = findSprite("tentacle1"); tentacle2 = findSprite("tentacle2");
+        for (int i = 0; i < 4; i++) {
+            bodyVariants[i] = findUnitSprite("seedler" + (i + 1));
+        }
+        if (bodyVariants[0].found()) {
+            region = bodyVariants[0];
+            uiIcon = bodyVariants[0];
+            fullIcon = bodyVariants[0];
+        } else {
+            TextureRegion fallback = Core.atlas.find("atrax");
+            if (fallback.found()) {
+                region = fallback;
+                uiIcon = fallback;
+                fullIcon = fallback;
+            }
+        }
+
+        TextureRegion customLeg = findUnitSprite("seedler-leg");
+        legRegion = customLeg.found() ? customLeg : Core.atlas.find("atrax-leg");
+
+        TextureRegion customBase = findUnitSprite("seedler-leg-base");
+        legBaseRegion = customBase.found() ? customBase : Core.atlas.find("atrax-leg-base");
+
+        TextureRegion customJoint = findUnitSprite("seedler-joint");
+        jointRegion = customJoint.found() ? customJoint : Core.atlas.find("atrax-joint");
+
+        TextureRegion customFoot = findUnitSprite("seedler-foot");
+        footRegion = customFoot.found() ? customFoot : Core.atlas.find("atrax-foot");
+
+        tentacle1 = findUnitSprite("tentacle1");
+        tentacle2 = findUnitSprite("tentacle2");
+
+        for (Weapon w : weapons) {
+            w.region = Core.atlas.find("clear");
+        }
     }
 
-    private TextureRegion findSprite(String s) {
-        TextureRegion r = Core.atlas.find("untitled-fictional-characters-" + s);
-        return r.found() ? r : Core.atlas.find(s);
+    private TextureRegion findUnitSprite(String shortName) {
+        TextureRegion r = Core.atlas.find("untitled-fictional-characters-" + shortName);
+        return r.found() ? r : Core.atlas.find(shortName);
     }
 
     @Override
-    public void draw(Unit unit) {
-        Draw.z(Layer.groundUnit);
-        int bodyIdx = Mathf.randomSeed(unit.id, 0, 3);
-        TextureRegion body = bodies[bodyIdx];
-        if (body.found()) Draw.rect(body, unit.x, unit.y, unit.rotation - 90f);
-        if (tentacle1.found() && tentacle2.found()) {
-            float sway = Mathf.sin(Time.time + unit.id, 4f, 10f);
-            Draw.rect(tentacle1, unit.x + sway, unit.y, unit.rotation - 90f);
-            Draw.rect(tentacle2, unit.x - sway, unit.y, unit.rotation - 90f);
+    public void update(Unit unit) {
+        super.update(unit);
+
+        boolean onFire = Fires.has(unit.tileX(), unit.tileY())
+            || unit.hasEffect(StatusEffects.burning)
+            || unit.hasEffect(StatusEffects.melting);
+        if (onFire) {
+            unit.damageContinuousPierce(Time.delta * 1.1f);
+        }
+
+        SpreadSystem.updateSeedlerBehavior(unit);
+    }
+
+    @Override
+    public void killed(Unit unit) {
+        super.killed(unit);
+        SpreadSystem.onSeedlerRemoved(unit);
+    }
+
+    @Override
+    public void drawBody(Unit unit) {
+        int idx = Mathf.mod(unit.id, 4);
+        TextureRegion chosen = bodyVariants[idx].found() ? bodyVariants[idx] : region;
+
+        float spinOffset = Mathf.randomSeed(unit.id, 0f, 360f);
+        float drawRot = unit.rotation - 90f + spinOffset * 0.25f;
+
+        Draw.z(Layer.groundUnit + 0.05f);
+        if (tentacle1.found()) {
+            float sway = Mathf.sin(Time.time + unit.id * 5f, 9f, 20f);
+            Draw.rect(tentacle1, unit.x, unit.y, drawRot + sway);
+        }
+        if (tentacle2.found()) {
+            float sway = Mathf.cos(Time.time + unit.id * 5f, 9f, 20f);
+            Draw.rect(tentacle2, unit.x, unit.y, drawRot + sway);
+        }
+
+        if (chosen.found()) {
+            Draw.color(Color.white);
+            Draw.rect(chosen, unit.x, unit.y, drawRot);
         }
         Draw.reset();
     }

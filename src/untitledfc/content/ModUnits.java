@@ -5,11 +5,14 @@ import untitledfc.characters.spread.InfectedDaggerUnitType;
 import untitledfc.characters.spread.SeedlerUnitType;
 
 public class ModUnits {
-    public static UnitType infectedDagger;
     public static UnitType seedler;
+    public static UnitType seedler3;
+    public static UnitType infectedDagger;
 
     public static void load() {
-        seedler = new SeedlerUnitType("seedler");
+        // Seedlers must load before InfectedDagger.
+        seedler = new SeedlerUnitType("seedler", 4, false);
+        seedler3 = new SeedlerUnitType("seedler3", 3, true);
         infectedDagger = new InfectedDaggerUnitType("infected-dagger");
     }
 }

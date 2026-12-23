@@ -42,13 +42,17 @@ public class SeedlerUnitType extends UnitType {
         targetGround = true;
 
         // Spider leg calibration (~24-32px sprites)
-        legCount = legs;
-        legLength = 10f;
-        legBaseOffset = 6f;
-        legExtension = -4f;
-        legSpeed = 0.28f;
-        legGroupSize = 2;
-        rippleScale = 0.1f;
+        outlineColor = Color.valueOf("3C2B1A");
+legCount = legs;
+legLength = 9.5f;
+legBaseOffset = 2.0f; // Tucked inside 32x32 body so zero gaps
+legExtension = -2.5f;
+legMinLength = 0.25f;
+legMaxLength = 1.15f;
+legPairOffset = 0.3f;
+legSpeed = 0.28f;
+legGroupSize = 2;
+rippleScale = 0.1f;
 
         weapons.add(new Weapon("seedler-bite") {{
             x = 0f;

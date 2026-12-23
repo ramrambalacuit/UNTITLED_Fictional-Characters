@@ -21,9 +21,15 @@ public class SpreadFloorBlock extends OverlayFloor {
         rootSprite = Core.atlas.find("untitled-fictional-characters-spread-floor");
         if (!rootSprite.found()) rootSprite = Core.atlas.find("spread-floor");
         if (!rootSprite.found()) rootSprite = Core.atlas.find("untitled-fictional-characters-spread-floor1");
-        if (rootSprite.found()) { region = rootSprite; uiIcon = rootSprite; fullIcon = rootSprite; }
+        if (rootSprite.found()) {
+            region = rootSprite;
+            uiIcon = rootSprite;
+            fullIcon = rootSprite;
+        }
     }
 
     @Override
-    public void drawBase(Tile tile) {}
+    public void drawBase(Tile tile) {
+        // Drawn dynamically by SpreadSystem.
+    }
 }

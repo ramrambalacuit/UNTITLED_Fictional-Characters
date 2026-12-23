@@ -2,13 +2,14 @@ package untitledfc.characters.spread;
 
 import arc.math.Mathf;
 import arc.math.geom.Vec2;
+import arc.util.Time;
 import mindustry.entities.Units;
 import mindustry.entities.units.AIController;
 import mindustry.gen.Building;
 import mindustry.gen.Teamc;
 
 public class InfectedMeleeAI extends AIController {
-    private static final float AGRO_SCAN_RANGE = 380f; // ~47.5 tiles wide scan
+    private static final float AGRO_SCAN_RANGE = 380f;
     private Teamc chaseTarget;
     private final Vec2 roamPoint = new Vec2();
     private float roamTimer = 0f;
@@ -20,7 +21,6 @@ public class InfectedMeleeAI extends AIController {
 
     @Override
     public float prefSpeed() {
-        // Calm pace when roaming, fast sprint charge when agro!
         return unit.speed() * (isAgro() ? 1.65f : 0.85f);
     }
 
@@ -39,13 +39,11 @@ public class InfectedMeleeAI extends AIController {
             moveTo(chaseTarget, 5f, 18f);
             unit.lookAt(chaseTarget);
 
-            // Spawn subtle non-glowing dark smoke trail under the sprite while charging.
             if (unit.moving()) {
                 SpreadSystem.spawnDaggerSmoke(unit);
             }
         } else {
-            // Calmly roam near the nearest living Nosoi tree.
-            roamTimer -= arc.util.Time.delta;
+            roamTimer -= Time.delta;
             if (!hasRoamPoint || roamTimer <= 0f || unit.within(roamPoint, 10f)) {
                 roamTimer = Mathf.random(90f, 180f);
                 Building anchor = SpreadSystem.findNearestTree(unit.x, unit.y);

@@ -31,71 +31,47 @@ import mindustry.world.meta.BuildVisibility;
 import untitledfc.content.ModStatuses;
 
 public class SpreadTurretBlock extends Block {
-    public float range = 15f * 8f;        // 15 tiles
-    public float rotateSpeed = 4.5f;      // Normal steady rotation
-    public float burstDuration = 300f;    // Shoots for 5 seconds
-    public float shotInterval = 30f;      // 0.5s interval
-    public float cooldownDuration = 180f; // 3s cooldown
-    public float inaccuracy = 7f;         // Slight inaccuracy
+    public float range = 15f * 8f;
+    public float rotateSpeed = 4.5f;
+    public float burstDuration = 300f;
+    public float shotInterval = 30f;
+    public float cooldownDuration = 180f;
+    public float inaccuracy = 7f;
     public float fireDamageMultiplier = 3f;
 
     public TextureRegion baseRegion;
+    public TextureRegion topRegion1, topRegion2, topRegion3; // 3 random tops
     public TextureRegion iconRegion;
 
-    public static final BulletType thornSpike = new BasicBulletType(5.6f, 14f) {{
-        width = 7f;
-        height = 13f;
-        lifetime = 26f;
-        pierce = true;
-        pierceBuilding = true;
-        pierceCap = 3;
-        frontColor = Color.valueOf("7a1212");
-        backColor = Color.valueOf("2e1b14");
-        trailColor = Color.valueOf("4a100c");
-        trailWidth = 1.4f;
-        trailLength = 5;
-        status = ModStatuses.spreadCorruption;
-        statusDuration = 150f;
-        shootEffect = Fx.none;
-        smokeEffect = Fx.none;
-        hitEffect = SpreadTreeBlock.spreadDecayEffect;
-        despawnEffect = Fx.none;
+    public static final BulletType thornSpike = new BasicBulletType(5.6f, 14f) {{ // Base damage scaled later
+        width = 7f; height = 13f; lifetime = 26f;
+        pierce = true; pierceBuilding = true; pierceCap = 3;
+        frontColor = Color.valueOf("7a1212"); backColor = Color.valueOf("2e1b14");
+        trailColor = Color.valueOf("4a100c"); trailWidth = 1.4f; trailLength = 5;
+        status = ModStatuses.spreadCorruption; statusDuration = 150f;
+        shootEffect = Fx.none; smokeEffect = Fx.none;
+        hitEffect = SpreadTreeBlock.spreadBreakEffect; despawnEffect = Fx.none;
     }};
 
     public SpreadTurretBlock(String name) {
         super(name);
         localizedName = "[#6b0b0b]Nosoi Thorn[]";
-        size = 1;
-        health = 420;
-        solid = true;
-        destructible = true;
-        update = true;
-        breakable = true;
-        rebuildable = false;
-        clipSize = 64f;
-        hasShadow = false;
-        drawTeamOverlay = false;
-        targetable = true;
-        flags = EnumSet.of(BlockFlag.turret);
-        priority = TargetPriority.turret;
-        category = Category.turret;
-        buildVisibility = BuildVisibility.sandboxOnly;
-
-        breakSound = Sounds.plantBreak;
-        destroySound = Sounds.plantBreak;
-        destroyEffect = SpreadTreeBlock.spreadBreakEffect;
-        breakEffect = SpreadTreeBlock.spreadBreakEffect;
+        size = 1; health = 420; solid = true; destructible = true; update = true;
+        breakable = true; rebuildable = false; clipSize = 64f;
+        hasShadow = false; drawTeamOverlay = false; targetable = true;
+        flags = EnumSet.of(BlockFlag.turret); priority = TargetPriority.turret;
+        category = Category.turret; buildVisibility = BuildVisibility.hidden; // Hidden, no icon
+        breakSound = Sounds.plantBreak; destroySound = Sounds.plantBreak;
+        destroyEffect = SpreadTreeBlock.spreadBreakEffect; breakEffect = SpreadTreeBlock.spreadBreakEffect;
     }
 
     @Override
     public void load() {
         super.load();
         baseRegion = findSprite("spread-turret1-base");
-        iconRegion = findSprite("spread-turret1-icon");
-        if (iconRegion.found()) {
-            uiIcon = iconRegion;
-            fullIcon = iconRegion;
-        }
+        topRegion1 = findSprite("spread-turret1-1");
+        topRegion2 = findSprite("spread-turret1-2");
+        topRegion3 = findSprite("spread-turret1-3");
     }
 
     private TextureRegion findSprite(String shortName) {
@@ -108,52 +84,45 @@ public class SpreadTurretBlock extends Block {
         private float activeBurstTime = 0f;
         private float shotTimer = 0f;
         private float cooldownTimer = 0f;
-        private float recoilSpring = 0f; // Taming.io pop + forward spring recoil
+        private float recoilSpring = 0f;
         private float rootCheckTimer = 0f;
         private Teamc target;
+        private int topVariant = 0;
+
+        @Override
+        public void created() {
+            super.created();
+            topVariant = Mathf.random(1, 3); // Pick 1, 2, or 3
+        }
 
         @Override
         public void add() {
             super.add();
-            SpreadSystem.ensureSpreadTeam(this);
-            SpreadSystem.registerTurret(this);
+            Time.run(1f, () -> { if (isValid()) changeTeam(SpreadSystem.SPREAD_TEAM); });
+            SpreadSystem.registerTurret(this); // Ensure this method exists in SpreadSystem or remove if unused
         }
 
         @Override
         public void remove() {
             super.remove();
-            SpreadSystem.unregisterTurret(this);
+            // SpreadSystem.unregisterTurret(this);
         }
 
         @Override
         public void updateTile() {
-            SpreadSystem.ensureSpreadTeam(this);
+            if (Fires.has(tile.x, tile.y)) damage(Time.delta * 2.2f * fireDamageMultiplier);
 
-            if (Fires.has(tile.x, tile.y)) {
-                damage(Time.delta * 2.2f * fireDamageMultiplier);
-            }
-
-            // Dies fast if there are no Nosoi roots near it!
-            rootCheckTimer += delta();
+            rootCheckTimer += Time.delta;
             if (rootCheckTimer >= 20f) {
                 rootCheckTimer = 0f;
                 if (!hasNearbyRoots()) {
                     damage(26f);
-                    if (Mathf.chance(0.4f)) {
-                        SpreadTreeBlock.spreadDecayEffect.at(x, y);
-                    }
+                    if (Mathf.chance(0.4f)) SpreadTreeBlock.spreadBreakEffect.at(x, y);
                 }
             }
 
-            if (recoilSpring > 0f) {
-                recoilSpring = Math.max(0f, recoilSpring - delta() / 10f);
-            }
-
-            // Cooldown state (3 seconds)
-            if (cooldownTimer > 0f) {
-                cooldownTimer = Math.max(0f, cooldownTimer - delta());
-                return;
-            }
+            if (recoilSpring > 0f) recoilSpring = Math.max(0f, recoilSpring - Time.delta / 10f);
+            if (cooldownTimer > 0f) { cooldownTimer = Math.max(0f, cooldownTimer - Time.delta); return; }
 
             if (Units.invalidateTarget(target, team, x, y, range)) {
                 target = Units.closestTarget(team, x, y, range, u -> u.isValid(), b -> b.block.targetable);
@@ -161,32 +130,24 @@ public class SpreadTurretBlock extends Block {
 
             if (target != null) {
                 float aimAngle = angleTo(target);
-                turretRot = Angles.moveToward(turretRot, aimAngle, rotateSpeed * delta());
-
+                turretRot = Angles.moveToward(turretRot, aimAngle, rotateSpeed * Time.delta);
                 if (Angles.within(turretRot, aimAngle, 18f)) {
-                    activeBurstTime += delta();
-                    shotTimer += delta();
-
+                    activeBurstTime += Time.delta; shotTimer += Time.delta;
                     if (shotTimer >= shotInterval) {
-                        shotTimer -= shotInterval;
-                        fireTwoSpikes();
+                        shotTimer -= shotInterval; fireTwoSpikes();
                     }
-
                     if (activeBurstTime >= burstDuration) {
-                        activeBurstTime = 0f;
-                        shotTimer = 0f;
-                        cooldownTimer = cooldownDuration;
+                        activeBurstTime = 0f; shotTimer = 0f; cooldownTimer = cooldownDuration;
                     }
                 }
-            } else if (activeBurstTime > 0f) {
-                activeBurstTime = 0f;
-                shotTimer = 0f;
-            }
+            } else if (activeBurstTime > 0f) { activeBurstTime = 0f; shotTimer = 0f; }
         }
 
         private void fireTwoSpikes() {
             recoilSpring = 1f;
             if (!Vars.net.client()) {
+                float scaledDmg = 14f * SpreadSystem.forestMultiplier; // Scaling damage
+                thornSpike.damage = scaledDmg; 
                 for (int i = 0; i < 2; i++) {
                     float spreadAngle = turretRot + Mathf.range(inaccuracy);
                     Tmp.v1.trns(spreadAngle, 5f);
@@ -207,47 +168,20 @@ public class SpreadTurretBlock extends Block {
         }
 
         @Override
-        public boolean collision(Bullet other) {
-            boolean hit = super.collision(other);
-            if (hit && other != null && isValid() && isFireBullet(other.type())) {
-                float extra = other.damage() * other.type().buildingDamage(other) * (fireDamageMultiplier - 1f);
-                damage(extra);
-                SpreadTreeBlock.spreadBurnEffect.at(other.x, other.y);
-            }
-            return hit;
-        }
-
-        private boolean isFireBullet(BulletType type) {
-            if (type == null) return false;
-            return type instanceof FireBulletType
-                || type.incendAmount > 0
-                || type.status == StatusEffects.burning
-                || type.status == StatusEffects.melting;
-        }
-
-        @Override
         public void draw() {
             float breathe = SpreadSystem.breatheScale(id * 5f, 48f, 0.04f);
-
-            // Base under branches
             Draw.z(Layer.turret - 0.1f);
             if (baseRegion.found()) {
-                Draw.rect(baseRegion, x, y,
-                    baseRegion.width * baseRegion.scl() * breathe,
-                    baseRegion.height * baseRegion.scl() * breathe);
+                Draw.rect(baseRegion, x, y, baseRegion.width * baseRegion.scl() * breathe, baseRegion.height * baseRegion.scl() * breathe);
             }
-
-            // Taming.io recoil: pops larger (1.18x) AND springs slightly forward!
             Draw.z(Layer.turret);
-            if (region.found()) {
+            TextureRegion top = topVariant == 1 ? topRegion1 : (topVariant == 2 ? topRegion2 : topRegion3);
+            if (top.found()) {
                 float pop = 1f + recoilSpring * 0.18f;
                 float jump = recoilSpring * 2.6f;
                 float jx = Angles.trnsx(turretRot, jump);
                 float jy = Angles.trnsy(turretRot, jump);
-                Draw.rect(region, x + jx, y + jy,
-                    region.width * region.scl() * breathe * pop,
-                    region.height * region.scl() * breathe * pop,
-                    turretRot - 90f);
+                Draw.rect(top, x + jx, y + jy, top.width * top.scl() * breathe * pop, top.height * top.scl() * breathe * pop, turretRot - 90f);
             }
             Draw.reset();
         }

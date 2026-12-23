@@ -23,13 +23,8 @@ public class SeedlerUnitType extends UnitType {
         localizedName = "[#3C2B1A]Seedler[]";
         health = 50; speed = 0.8f; hitSize = 6f; range = 24f;
         rotateSpeed = 12f; drawCell = false; targetAir = false; targetGround = true;
-        useUnitCap = false; // ignoreUnitCap removed - doesn't exist
-
-        legCount = 4;
-        legLength = 12f;
-        legBaseOffset = 8f;
-        legStraightness = 0.3f;
-        legExtension = -2f;
+        useUnitCap = false;
+        legCount = 4; legLength = 12f; legBaseOffset = 8f; legStraightness = 0.3f; legExtension = -2f;
 
         weapons.add(new Weapon("seedler-bite") {{
             x = 0f; y = 0f; mirror = false; reload = 20f; shootCone = 360f;
@@ -44,10 +39,7 @@ public class SeedlerUnitType extends UnitType {
     @Override
     public void load() {
         super.load();
-        for(int i=0; i<4; i++) {
-            bodies[i] = Core.atlas.find("untitled-fictional-characters-seedler" + (i+1));
-            if(!bodies[i].found()) bodies[i] = Core.atlas.find("seedler" + (i+1));
-        }
+        for(int i=0; i<4; i++) { bodies[i] = Core.atlas.find("untitled-fictional-characters-seedler" + (i+1)); if(!bodies[i].found()) bodies[i] = Core.atlas.find("seedler" + (i+1)); }
         leg = findSprite("seedler-leg"); legBase = findSprite("seedler-leg-base");
         foot = findSprite("seedler-foot"); tentacle1 = findSprite("tentacle1"); tentacle2 = findSprite("tentacle2");
     }
@@ -62,9 +54,7 @@ public class SeedlerUnitType extends UnitType {
         Draw.z(Layer.groundUnit);
         int bodyIdx = Mathf.randomSeed(unit.id, 0, 3);
         TextureRegion body = bodies[bodyIdx];
-        if (body.found()) {
-            Draw.rect(body, unit.x, unit.y, unit.rotation - 90f);
-        }
+        if (body.found()) Draw.rect(body, unit.x, unit.y, unit.rotation - 90f);
         if (tentacle1.found() && tentacle2.found()) {
             float sway = Mathf.sin(Time.time + unit.id, 4f, 10f);
             Draw.rect(tentacle1, unit.x + sway, unit.y, unit.rotation - 90f);

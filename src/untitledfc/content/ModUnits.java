@@ -9,7 +9,6 @@ public class ModUnits {
     public static UnitType seedler;
 
     public static void load() {
-        // Seedler MUST be created first so the Dagger can reference it for deathExplosionUnit
         seedler = new SeedlerUnitType("seedler");
         infectedDagger = new InfectedDaggerUnitType("infected-dagger");
     }

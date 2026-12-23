@@ -15,33 +15,21 @@ public class InfectedMeleeAI extends AIController {
     private float roamTimer = 0f;
     private boolean hasRoamPoint = false;
 
-    public boolean isAgro() {
-        return chaseTarget != null && !invalid(chaseTarget);
-    }
+    public boolean isAgro() { return chaseTarget != null && !invalid(chaseTarget); }
 
     @Override
-    public float prefSpeed() {
-        return unit.speed() * (isAgro() ? 1.65f : 0.85f);
-    }
+    public float prefSpeed() { return unit.speed() * (isAgro() ? 1.65f : 0.85f); }
 
     @Override
     public void updateMovement() {
         if (timer.get(timerTarget2, 20f) || invalid(chaseTarget)) {
-            chaseTarget = Units.closestTarget(
-                unit.team, unit.x, unit.y, AGRO_SCAN_RANGE,
-                u -> u.checkTarget(unit.type.targetAir, unit.type.targetGround),
-                b -> unit.type.targetGround && b.block.targetable
-            );
+            chaseTarget = Units.closestTarget(unit.team, unit.x, unit.y, AGRO_SCAN_RANGE, u -> u.checkTarget(unit.type.targetAir, unit.type.targetGround), b -> unit.type.targetGround && b.block.targetable);
         }
-
         if (isAgro()) {
             hasRoamPoint = false;
             moveTo(chaseTarget, 5f, 18f);
             unit.lookAt(chaseTarget);
-
-            if (unit.moving()) {
-                SpreadSystem.spawnDaggerSmoke(unit);
-            }
+            if (unit.moving()) SpreadSystem.spawnDaggerSmoke(unit);
         } else {
             roamTimer -= Time.delta;
             if (!hasRoamPoint || roamTimer <= 0f || unit.within(roamPoint, 10f)) {
@@ -59,10 +47,6 @@ public class InfectedMeleeAI extends AIController {
 
     @Override
     public Teamc findMainTarget(float x, float y, float range, boolean air, boolean ground) {
-        return Units.closestTarget(
-            unit.team, x, y, range,
-            u -> u.checkTarget(air, ground),
-            b -> ground && b.block.targetable
-        );
+        return Units.closestTarget(unit.team, x, y, range, u -> u.checkTarget(air, ground), b -> ground && b.block.targetable);
     }
 }

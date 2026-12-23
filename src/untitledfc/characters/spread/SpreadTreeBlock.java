@@ -1,5 +1,7 @@
 package untitledfc.characters.spread;
 
+import untitledfc.content.ModStatuses;
+
 import arc.Core;
 import arc.graphics.Color;
 import arc.graphics.g2d.Draw;

@@ -7,9 +7,7 @@ import untitledfc.content.ModStatuses;
 import untitledfc.content.ModUnits;
 
 public class UntitledMod extends Mod {
-    public UntitledMod() {
-        SpreadSystem.init();
-    }
+    public UntitledMod() { SpreadSystem.init(); }
 
     @Override
     public void loadContent() {

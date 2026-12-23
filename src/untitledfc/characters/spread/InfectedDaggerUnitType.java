@@ -29,7 +29,6 @@ public class InfectedDaggerUnitType extends UnitType {
     public TextureRegion leftLeg;
     public TextureRegion rightLeg;
 
-    // Tracks thrust pull-back -> snap-forward animation per unit ID.
     private final IntFloatMap thrustAnim = new IntFloatMap();
     private final IntFloatMap thrustCooldown = new IntFloatMap();
 
@@ -49,38 +48,18 @@ public class InfectedDaggerUnitType extends UnitType {
         constructor = MechUnit::create;
         aiController = InfectedMeleeAI::new;
 
-        health = 320f;
-        armor = 2f;
-        speed = 0.62f;
-        hitSize = 9f;
-        range = 16f; // 2-tile melee thrust
-        rotateSpeed = 6f;
-        drawCell = false;
-        stepShake = 0f;
-        targetAir = false;
-        targetGround = true;
+        health = 320f; armor = 2f; speed = 0.62f; hitSize = 9f; range = 16f;
+        rotateSpeed = 6f; drawCell = false; stepShake = 0f; targetAir = false; targetGround = true;
+        useUnitCap = false; ignoreUnitCap = true; // Cap fixes
 
         weapons.add(new Weapon("nosoi-dagger-body-thrust") {{
-            x = 0f;
-            y = 0f;
-            mirror = false;
-            reload = 44f;
-            shootCone = 45f;
-            shootSound = Sounds.none;
-            bullet = new BasicBulletType(4.2f, 38f) {{
-                width = 0f;
-                height = 0f;
-                lifetime = 4.5f;
-                hitSize = 10f;
-                pierce = true;
-                pierceBuilding = true;
-                pierceCap = 4;
-                status = ModStatuses.spreadCorruption;
-                statusDuration = 180f;
-                shootEffect = Fx.none;
-                smokeEffect = Fx.none;
-                despawnEffect = Fx.none;
-                hitEffect = SpreadTreeBlock.spreadDecayEffect;
+            x = 0f; y = 0f; mirror = false; reload = 44f; shootCone = 45f; shootSound = Sounds.none;
+            bullet = new BasicBulletType(4.2f, 38f) {{ // Base damage scaled later
+                width = 0f; height = 0f; lifetime = 4.5f; hitSize = 10f;
+                pierce = true; pierceBuilding = true; pierceCap = 4;
+                status = ModStatuses.spreadCorruption; statusDuration = 180f;
+                shootEffect = Fx.none; smokeEffect = Fx.none; despawnEffect = Fx.none;
+                hitEffect = SpreadTreeBlock.spreadBreakEffect;
             }};
         }});
     }
@@ -89,32 +68,17 @@ public class InfectedDaggerUnitType extends UnitType {
     public void load() {
         super.load();
         TextureRegion customBody = findUnitSprite("infected-dagger");
-        if (customBody.found()) {
-            region = customBody;
-            uiIcon = customBody;
-            fullIcon = customBody;
-        } else {
-            TextureRegion fallback = Core.atlas.find("dagger");
-            if (fallback.found()) {
-                region = fallback;
-                uiIcon = fallback;
-                fullIcon = fallback;
-            }
-        }
+        if (customBody.found()) { region = customBody; uiIcon = customBody; fullIcon = customBody; }
+        else { TextureRegion fallback = Core.atlas.find("dagger"); if (fallback.found()) { region = fallback; uiIcon = fallback; fullIcon = fallback; } }
 
         customBase = findUnitSprite("infected-dagger-base");
         if (!customBase.found()) customBase = Core.atlas.find("dagger-base");
-
         leftLeg = findUnitSprite("infected-dagger-leg-l");
         if (!leftLeg.found()) leftLeg = Core.atlas.find("dagger-leg");
-
         rightLeg = findUnitSprite("infected-dagger-leg-r");
         if (!rightLeg.found()) rightLeg = Core.atlas.find("dagger-leg");
 
-        // Hide weapon arms since spikes are fused into the body sprite.
-        for (Weapon w : weapons) {
-            w.region = Core.atlas.find("clear");
-        }
+        for (Weapon w : weapons) w.region = Core.atlas.find("clear");
     }
 
     private TextureRegion findUnitSprite(String shortName) {
@@ -125,33 +89,20 @@ public class InfectedDaggerUnitType extends UnitType {
     @Override
     public void update(Unit unit) {
         super.update(unit);
-
-        // 3x Fire weakness
-        boolean onFire = Fires.has(unit.tileX(), unit.tileY())
-            || unit.hasEffect(StatusEffects.burning)
-            || unit.hasEffect(StatusEffects.melting);
+        boolean onFire = Fires.has(unit.tileX(), unit.tileY()) || unit.hasEffect(StatusEffects.burning) || unit.hasEffect(StatusEffects.melting);
         if (onFire) {
             unit.damageContinuousPierce(Time.delta * 1.4f);
-            if (Mathf.chanceDelta(0.15)) {
-                SpreadTreeBlock.spreadBurnEffect.at(unit.x + Mathf.range(4f), unit.y + Mathf.range(4f));
-            }
+            if (Mathf.chanceDelta(0.15)) SpreadTreeBlock.spreadBreakEffect.at(unit.x + Mathf.range(4f), unit.y + Mathf.range(4f));
         }
 
         float anim = thrustAnim.get(unit.id, 0f);
-        if (anim > 0f) {
-            anim = Math.max(0f, anim - Time.delta);
-            thrustAnim.put(unit.id, anim);
-        }
-
+        if (anim > 0f) { anim = Math.max(0f, anim - Time.delta); thrustAnim.put(unit.id, anim); }
         float cd = thrustCooldown.get(unit.id, 0f);
-        if (cd > 0f) {
-            cd = Math.max(0f, cd - Time.delta);
-            thrustCooldown.put(unit.id, cd);
-        }
+        if (cd > 0f) { cd = Math.max(0f, cd - Time.delta); thrustCooldown.put(unit.id, cd); }
 
         if (unit.isShooting && cd <= 0f) {
             thrustCooldown.put(unit.id, 42f);
-            thrustAnim.put(unit.id, 14f); // 14 ticks: pull back -> snap forward
+            thrustAnim.put(unit.id, 14f);
             unit.vel.add(Tmp.v1.trns(unit.rotation, 2.7f));
             thrustStreakEffect.at(unit.x, unit.y, unit.rotation);
             SpreadSystem.playThrustSound(unit.x, unit.y);
@@ -159,23 +110,17 @@ public class InfectedDaggerUnitType extends UnitType {
     }
 
     @Override
-    public void drawMech(Mechc mech) {
-        // Custom left/right legs + base are drawn inside drawBody so thrust animation syncs cleanly.
-    }
+    public void drawMech(Mechc mech) {}
 
     @Override
     public void drawBody(Unit unit) {
         float rot = unit.rotation - 90f;
         float walkCycle = unit.moving() ? Mathf.sin(Time.time + unit.id * 7f, 4.5f, 3.2f) : 0f;
 
-        // Pull back for first 4 ticks, then snap forward through enemy!
         float anim = thrustAnim.get(unit.id, 0f);
         float thrustOffset = 0f;
-        if (anim > 10f) {
-            thrustOffset = -2.8f;
-        } else if (anim > 0f) {
-            thrustOffset = (anim / 10f) * 6.5f;
-        }
+        if (anim > 10f) thrustOffset = -2.8f;
+        else if (anim > 0f) thrustOffset = (anim / 10f) * 6.5f;
 
         float tx = Angles.trnsx(unit.rotation, thrustOffset);
         float ty = Angles.trnsy(unit.rotation, thrustOffset);
@@ -193,13 +138,8 @@ public class InfectedDaggerUnitType extends UnitType {
         }
 
         Draw.z(Layer.groundUnit);
-        if (customBase.found()) {
-            Draw.rect(customBase, unit.x + tx * 0.5f, unit.y + ty * 0.5f, rot);
-        }
-
-        if (region.found()) {
-            Draw.rect(region, unit.x + tx, unit.y + ty, rot);
-        }
+        if (customBase.found()) Draw.rect(customBase, unit.x + tx * 0.5f, unit.y + ty * 0.5f, rot);
+        if (region.found()) Draw.rect(region, unit.x + tx, unit.y + ty, rot);
         Draw.reset();
     }
-}
+} 

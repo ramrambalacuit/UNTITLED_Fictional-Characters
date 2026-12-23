@@ -44,6 +44,7 @@ public class InfectedDaggerUnitType extends UnitType {
 
     public InfectedDaggerUnitType(String name) {
         super(name);
+        outlineColor = Color.valueOf("3C2B1A"); 
         localizedName = "[#6b0b0b]Infected Dagger[]";
         constructor = MechUnit::create;
         aiController = InfectedMeleeAI::new;

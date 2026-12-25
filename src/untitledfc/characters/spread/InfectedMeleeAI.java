@@ -8,6 +8,7 @@ import mindustry.entities.Units;
 import mindustry.entities.units.AIController;
 import mindustry.gen.Building;
 import mindustry.gen.Teamc;
+import mindustry.gen.Unit;
 import mindustry.world.blocks.storage.CoreBlock.CoreBuild;
 
 public class InfectedMeleeAI extends AIController {
@@ -28,9 +29,9 @@ public class InfectedMeleeAI extends AIController {
 
     @Override
     public void updateMovement() {
-        boolean raiding = SpreadSystem.isRaiding(unit);
+        if (SpreadSystem.getLatchedHost(unit) != null) return;
 
-        // 1. Base Raid (No retreat — rushes enemy Core or nearest target!)
+        boolean raiding = SpreadSystem.isRaiding(unit);
         if (raiding) {
             if (timer.get(timerTarget2, 20f) || invalid(chaseTarget)) {
                 CoreBuild enemyCore = Vars.state.teams.closestEnemyCore(unit.x, unit.y, unit.team);
@@ -56,32 +57,41 @@ public class InfectedMeleeAI extends AIController {
             return;
         }
 
-        // 2. Scan for nearby enemies
+        boolean isSeedler = unit.type instanceof SeedlerUnitType;
         if (timer.get(timerTarget2, 20f) || invalid(chaseTarget)) {
-            chaseTarget = Units.closestTarget(
-                unit.team, unit.x, unit.y, AGRO_SCAN_RANGE,
-                u -> u.checkTarget(unit.type.targetAir, unit.type.targetGround),
-                b -> unit.type.targetGround && b.block.targetable
-            );
+            if (isSeedler) {
+                // Seedlers prefer uncrowded hosts (flankers if nearest host is full!).
+                Unit openHost = Units.closestEnemy(unit.team, unit.x, unit.y, AGRO_SCAN_RANGE,
+                    u -> u.isGrounded() && SpreadSystem.canAcceptMoreSeedlers(u));
+                chaseTarget = openHost != null ? openHost : Units.closestTarget(
+                    unit.team, unit.x, unit.y, AGRO_SCAN_RANGE,
+                    u -> u.checkTarget(unit.type.targetAir, unit.type.targetGround),
+                    b -> unit.type.targetGround && b.block.targetable
+                );
+            } else {
+                chaseTarget = Units.closestTarget(
+                    unit.team, unit.x, unit.y, AGRO_SCAN_RANGE,
+                    u -> u.checkTarget(unit.type.targetAir, unit.type.targetGround),
+                    b -> unit.type.targetGround && b.block.targetable
+                );
+            }
         }
 
         if (!invalid(chaseTarget)) {
             hasRoamPoint = false;
             moveTo(chaseTarget, 5f, 18f);
             unit.lookAt(chaseTarget);
-            if (unit.moving()) SpreadSystem.spawnDaggerSmoke(unit);
+            if (unit.moving() && !isSeedler) SpreadSystem.spawnDaggerSmoke(unit);
             return;
         }
 
-        // 3. Hive Mind Defense (only if NOT raiding!)
-        if (SpreadSystem.hasDefenseAlertNear(unit.x, unit.y, 260f)) {
+        if (!isSeedler && SpreadSystem.hasDefenseAlertNear(unit.x, unit.y, 260f)) {
             moveTo(SpreadSystem.getDefenseAlertPos(), 8f, 20f);
             faceMovement();
             if (unit.moving()) SpreadSystem.spawnDaggerSmoke(unit);
             return;
         }
 
-        // 4. Calmly roam near nearest living Nosoi tree
         roamTimer -= Time.delta;
         if (!hasRoamPoint || roamTimer <= 0f || unit.within(roamPoint, 10f)) {
             roamTimer = Mathf.random(90f, 180f);

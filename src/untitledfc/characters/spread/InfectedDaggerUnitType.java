@@ -44,8 +44,9 @@ public class InfectedDaggerUnitType extends UnitType {
 
     public InfectedDaggerUnitType(String name) {
         super(name);
-        outlineColor = Color.valueOf("3C2B1A"); 
         localizedName = "[#6b0b0b]Infected Dagger[]";
+        outlineColor = Color.valueOf("3C2B1A");
+        hidden = true;
         constructor = MechUnit::create;
         aiController = InfectedMeleeAI::new;
 
@@ -55,7 +56,7 @@ public class InfectedDaggerUnitType extends UnitType {
         hitSize = 9f;
         range = 16f;
         rotateSpeed = 6f;
-        useUnitCap = false; // Enforced strictly by SpreadSystem (5 per Main Tree)
+        useUnitCap = false;
         drawCell = false;
         stepShake = 0f;
         targetAir = false;
@@ -137,14 +138,10 @@ public class InfectedDaggerUnitType extends UnitType {
         }
 
         float anim = thrustAnim.get(unit.id, 0f);
-        if (anim > 0f) {
-            thrustAnim.put(unit.id, Math.max(0f, anim - Time.delta));
-        }
+        if (anim > 0f) thrustAnim.put(unit.id, Math.max(0f, anim - Time.delta));
 
         float cd = thrustCooldown.get(unit.id, 0f);
-        if (cd > 0f) {
-            thrustCooldown.put(unit.id, Math.max(0f, cd - Time.delta));
-        }
+        if (cd > 0f) thrustCooldown.put(unit.id, Math.max(0f, cd - Time.delta));
 
         if (unit.isShooting && cd <= 0f) {
             thrustCooldown.put(unit.id, 42f);

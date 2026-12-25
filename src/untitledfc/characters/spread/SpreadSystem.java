@@ -14,7 +14,6 @@ import arc.math.geom.Rect;
 import arc.math.geom.Vec2;
 import arc.scene.Element;
 import arc.scene.event.Touchable;
-import arc.struct.IntFloatMap;
 import arc.struct.IntMap;
 import arc.struct.IntSeq;
 import arc.struct.IntSet;
@@ -80,7 +79,6 @@ public class SpreadSystem {
     private static int infectedCount = 0;
     private static int floorCheckOffset = 0;
 
-    // Audio, Heartbeat & Flash timing
     private static final float SONG_LENGTH_SEC = 170.5f;
     private static final float BEAT_PERIOD_SEC = 2.4f;
     private static final float HEART_START_SEC = 0.3f;
@@ -114,29 +112,26 @@ public class SpreadSystem {
     private static float raidCheckTimer = 0f;
     private static float mistTimer = 0f;
 
-    // Hive Mind Defense Alert
     private static final Vec2 defenseAlertPos = new Vec2();
     private static float defenseAlertTimer = 0f;
 
-    // World Pop-up Words (5 canon words + random display)
     private static final String[] WORLD_WORD_LIST = {"SEED", "WAKEFULNESS", "SPREAD", "NOSOI", "DECAY"};
     private static final Seq<WorldWord> worldWords = new Seq<>();
 
-    // Floating Eye + Glitch Rectangles + 50% Stretched 1-Word Taunt Flash
     private static final String[] TAUNT_WORDS = {"SEED", "WAKEFULNESS", "SPREAD", "NOSOI", "DECAY"};
     private static final GlyphLayout tauntLayout = new GlyphLayout();
     private static boolean eyeExists = false;
     private static float eyeWorldX = 0f;
     private static float eyeWorldY = 0f;
-    private static float eyeLifetime = 0f;     // Max 30s
-    private static float eyeLookCharge = 0f;   // 0..4s on screen
+    private static float eyeLifetime = 0f;
+    private static float eyeLookCharge = 0f;
     private static boolean eyeChargePlaying = false;
     private static float eyeSpawnTimer = 14f;
-    private static float eyeHideGlitchTimer = 0f; // Brief cover-up & clear phase
+    private static float eyeHideGlitchTimer = 0f;
     private static boolean eyeHiddenUnderRects = false;
     private static String flashedWord = null;
     private static float flashedWordTimer = 0f;
-    private static final Seq<GlitchRect> glitchRects = new Seq<>();
+    private static final Seq<GlitchSquare> glitchSquares = new Seq<>();
 
     public static final BulletType miniTurretSpike = new BasicBulletType(5.0f, 9f) {{
         width = 5f;
@@ -165,8 +160,8 @@ public class SpreadSystem {
     public static class FloorState {
         public boolean infected;
         public Block oldOverlay;
-        public float ageSec;       // 0..60s for 32->75 growth & maturity
-        public float corruption;   // 0..1 dark red -> pure black
+        public float ageSec;
+        public float corruption;
         public float healTimer;
         public float cooldown;
         public int rotIndex;
@@ -183,7 +178,7 @@ public class SpreadSystem {
     }
 
     public static class UnitCorruptState {
-        public float stage; // 1..4
+        public float stage;
         public float walkRootTimer;
     }
 
@@ -191,7 +186,7 @@ public class SpreadSystem {
         public Unit seedler;
         public Unit host;
         public float offsetAng;
-        public float lifeRemaining; // 30s drain timer
+        public float lifeRemaining;
     }
 
     public static class WorldWord {
@@ -199,8 +194,8 @@ public class SpreadSystem {
         public float x, y, offX, offY, age;
     }
 
-    public static class GlitchRect {
-        public float nx, ny, nw, nh, life;
+    public static class GlitchSquare {
+        public float nx, ny, sizeFrac, life;
         public boolean darkRed;
     }
 
@@ -232,8 +227,12 @@ public class SpreadSystem {
                     @Override
                     public void draw() {
                         if (!Vars.state.isGame()) return;
-                        drawEyeAndGlitchOnScreen(width, height);
-                        drawStretchedWordTaunt(width, height);
+                        float sw = Core.graphics.getWidth();
+                        float sh = Core.graphics.getHeight();
+                        if (sw <= 1f || sh <= 1f) return;
+
+                        drawEyeAndGlitchOnScreen(sw, sh);
+                        drawStretchedWordTaunt(sw, sh);
                         Draw.reset();
                     }
                 };
@@ -243,7 +242,6 @@ public class SpreadSystem {
             }
         });
 
-        // Sculk Death-Spread + 25% Infected Dagger Conversion + T2-T3 Stage 4 Tree Spawn
         Events.on(UnitDestroyEvent.class, e -> {
             if (!Vars.state.isGame() || e.unit == null) return;
             Unit u = e.unit;
@@ -257,19 +255,16 @@ public class SpreadSystem {
             boolean onOrNearSpread = isInfectedFloor(t) || findNearestTreeInRange(u.x, u.y, 88f) != null;
             if (!onOrNearSpread) return;
 
-            // T4-T5 unit death -> spawns Main Heart Tree (skipping 60s cooldown!)
             if (u.type.health >= 3500f || u.type.hitSize >= 24f) {
                 triggerSculkEdgeWave(t, 4, true, true);
                 return;
             }
 
-            // T2-T3 corrupted at Stage 3-4 -> spawns a Normal Tree (edge-pushed if inside!)
             if (cst != null && cst.stage >= 3.5f && u.type.hitSize >= 12f) {
                 triggerSculkEdgeWave(t, 3, true, false);
                 return;
             }
 
-            // 25% chance to rise as Infected Dagger (strictly stops at 5 per Main Tree!)
             if (Mathf.chance(0.25f) && countLivingDaggers() < getMaxDaggerCap()) {
                 spawnInfectedDaggerAt(u.x, u.y);
             }
@@ -298,7 +293,6 @@ public class SpreadSystem {
             if (mainTreeKillCooldown > 0f) mainTreeKillCooldown -= dtSec;
             if (defenseAlertTimer > 0f) defenseAlertTimer -= dtSec;
 
-            // Keep Nosoi team active while trees/roots/units exist
             if (infectedCount > 0 || !mainTrees.isEmpty() || !normalTrees.isEmpty()) {
                 Vars.state.teams.updateActive(SPREAD_TEAM);
             }
@@ -379,7 +373,7 @@ public class SpreadSystem {
         raidingUnitIds.clear();
         removeKeys.clear();
         worldWords.clear();
-        glitchRects.clear();
+        glitchSquares.clear();
         infectedCount = 0;
         floorCheckOffset = 0;
         songTimer = 0f;
@@ -470,7 +464,6 @@ public class SpreadSystem {
             }
         }
 
-        // Wait until unit cap is full, then random chance to raid (leaves 1-2 guards behind!)
         if (readyDaggers.size >= cap && Mathf.chance(0.45f)) {
             int keepGuards = Math.min(2, readyDaggers.size - 1);
             for (int i = keepGuards; i < readyDaggers.size; i++) {
@@ -535,8 +528,8 @@ public class SpreadSystem {
     private static void drawWorldWords() {
         if (worldWords.isEmpty()) return;
         Draw.z(Layer.flyingUnit + 2f);
-        float prevX = Fonts.def.getScaleX();
-        float prevY = Fonts.def.getScaleY();
+        float prevX = Math.max(0.05f, Fonts.def.getScaleX());
+        float prevY = Math.max(0.05f, Fonts.def.getScaleY());
         Fonts.def.getData().setScale(0.24f);
 
         for (int i = 0; i < worldWords.size; i++) {
@@ -629,11 +622,10 @@ public class SpreadSystem {
             if (flashedWordTimer <= 0f) flashedWord = null;
         }
 
-        // Update transient glitch rectangles
-        for (int i = glitchRects.size - 1; i >= 0; i--) {
-            GlitchRect r = glitchRects.get(i);
-            r.life -= dtSec;
-            if (r.life <= 0f) glitchRects.remove(i);
+        for (int i = glitchSquares.size - 1; i >= 0; i--) {
+            GlitchSquare sq = glitchSquares.get(i);
+            sq.life -= dtSec;
+            if (sq.life <= 0f) glitchSquares.remove(i);
         }
 
         if (mainTrees.isEmpty()) {
@@ -644,15 +636,14 @@ public class SpreadSystem {
             return;
         }
 
-        // Spawn 1 Eye in the world near a Main Tree if none exists
         if (!eyeExists && eyeHideGlitchTimer <= 0f) {
             eyeSpawnTimer -= dtSec;
             if (eyeSpawnTimer <= 0f) {
                 SpreadMainTreeBuild m = mainTrees.random();
                 if (m != null && m.isValid()) {
                     eyeExists = true;
-                    eyeWorldX = m.x + Mathf.range(160f);
-                    eyeWorldY = m.y + Mathf.range(160f);
+                    eyeWorldX = m.x + Mathf.range(140f);
+                    eyeWorldY = m.y + Mathf.range(140f);
                     eyeLifetime = 30f;
                     eyeLookCharge = 0f;
                     eyeHiddenUnderRects = false;
@@ -661,7 +652,6 @@ public class SpreadSystem {
             }
         }
 
-        // Brief post-4s cover-up phase before rectangles disappear
         if (eyeHideGlitchTimer > 0f) {
             eyeHideGlitchTimer -= dtSec;
             if (eyeHideGlitchTimer <= 0f) {
@@ -691,23 +681,21 @@ public class SpreadSystem {
 
         if (onScreen) {
             eyeLookCharge += dtSec;
-            audioDuckMult = Mathf.lerp(0.5f, 0.15f, Mathf.clamp(eyeLookCharge / 4f, 0f, 1f));
+            audioDuckMult = Mathf.lerp(0.45f, 0.12f, Mathf.clamp(eyeLookCharge / 4f, 0f, 1f));
 
             if (!eyeChargePlaying && eyeChargeSound != null) {
                 eyeChargeSound.loop(0.85f);
                 eyeChargePlaying = true;
             }
 
-            // Spawn rapidly flickering rectangles, intensifying over the 4s charge!
             float intensity = Mathf.clamp(eyeLookCharge / 4f, 0f, 1f);
-            int spawnCap = 12 + Mathf.round(intensity * 28f);
-            if (glitchRects.size < spawnCap && Mathf.chance(0.55f + intensity * 0.4f)) {
-                spawnGlitchRect(intensity > 0.72f);
+            int spawnCap = 14 + Mathf.round(intensity * 26f);
+            if (glitchSquares.size < spawnCap && Mathf.chance(0.55f + intensity * 0.4f)) {
+                spawnGlitchSquare(intensity > 0.7f);
             }
 
             if (eyeLookCharge >= 4f) {
-                // Finished 4s -> cover Eye with dense rectangles, hide Eye unseen, play taunt + flash stretched word!
-                for (int i = 0; i < 16; i++) spawnGlitchRect(true);
+                for (int i = 0; i < 16; i++) spawnGlitchSquare(true);
                 eyeExists = false;
                 eyeLookCharge = 0f;
                 eyeHiddenUnderRects = true;
@@ -722,45 +710,51 @@ public class SpreadSystem {
                 }
             }
         } else {
-            // Moved screen away -> reset 4s timer and stop charge sound, Eye stays up to 30s!
             eyeLookCharge = 0f;
             audioDuckMult = 1f;
             stopEyeChargeSound();
         }
     }
 
-    private static void spawnGlitchRect(boolean nearCenter) {
-        GlitchRect r = new GlitchRect();
+    private static void spawnGlitchSquare(boolean nearCenter) {
+        GlitchSquare sq = new GlitchSquare();
         if (nearCenter) {
-            r.nx = 0.5f + Mathf.range(0.22f);
-            r.ny = 0.5f + Mathf.range(0.22f);
-            r.nw = Mathf.random(0.06f, 0.22f);
-            r.nh = Mathf.random(0.04f, 0.16f);
+            sq.nx = 0.5f + Mathf.range(0.18f);
+            sq.ny = 0.5f + Mathf.range(0.18f);
+            sq.sizeFrac = Mathf.random(0.06f, 0.18f);
         } else {
-            r.nx = Mathf.random(0.05f, 0.95f);
-            r.ny = Mathf.random(0.05f, 0.95f);
-            r.nw = Mathf.random(0.04f, 0.16f);
-            r.nh = Mathf.random(0.02f, 0.10f);
+            sq.nx = Mathf.random(0.08f, 0.92f);
+            sq.ny = Mathf.random(0.08f, 0.92f);
+            sq.sizeFrac = Mathf.random(0.04f, 0.13f);
         }
-        r.life = Mathf.random(0.08f, 0.22f);
-        r.darkRed = Mathf.chance(0.45f);
-        glitchRects.add(r);
+        sq.life = Mathf.random(0.08f, 0.22f);
+        sq.darkRed = Mathf.chance(0.45f);
+        glitchSquares.add(sq);
     }
 
     private static void drawEyeAndGlitchOnScreen(float screenW, float screenH) {
-        // 1. Background glitch rectangles behind the Eye
-        for (int i = 0; i < glitchRects.size; i++) {
-            GlitchRect r = glitchRects.get(i);
-            Draw.color(r.darkRed ? 0.32f : 0.03f, 0.01f, 0.01f, 0.88f);
-            Fill.rect(r.nx * screenW, r.ny * screenH, r.nw * screenW, r.nh * screenH);
+        TextureRegion whiteSq = Core.atlas.white();
+        float minDim = Math.min(screenW, screenH);
+
+        // 1. Mindustry white-square glitch particles behind the Eye
+        for (int i = 0; i < glitchSquares.size; i++) {
+            GlitchSquare sq = glitchSquares.get(i);
+            float side = sq.sizeFrac * minDim;
+            Draw.color(sq.darkRed ? 0.34f : 0.02f, 0.01f, 0.01f, 0.9f);
+            Draw.rect(whiteSq, sq.nx * screenW, sq.ny * screenH, side, side);
         }
 
-        // 2. Eye follows your SCREEN while visible on your screen (or when waiting!)
+        // 2. Eye with black square background + centered white inner pupil (red outline can graze/exit outline!)
         if (eyeExists && !eyeHiddenUnderRects && eyeLookCharge > 0f) {
-            float eyeSize = Math.min(screenW, screenH) * 0.22f;
+            float eyeSize = minDim * 0.24f;
+            float bgSize = eyeSize * 1.12f;
             int frameIdx = Mathf.floor(Time.time / 5f) % 2;
-            float cx = screenW * 0.5f + Mathf.range(eyeSize * 0.03f);
-            float cy = screenH * 0.5f + Mathf.range(eyeSize * 0.03f);
+            float cx = screenW * 0.5f + Mathf.range(eyeSize * 0.025f);
+            float cy = screenH * 0.5f + Mathf.range(eyeSize * 0.025f);
+
+            // Black square background behind the Eye
+            Draw.color(0f, 0f, 0f, 0.95f);
+            Draw.rect(whiteSq, cx, cy, bgSize, bgSize);
 
             TextureRegion fReg = eyeFrame[frameIdx] != null && eyeFrame[frameIdx].found() ? eyeFrame[frameIdx] : eyeFrame[0];
             TextureRegion pReg = eyePupil[frameIdx] != null && eyePupil[frameIdx].found() ? eyePupil[frameIdx] : eyePupil[0];
@@ -770,14 +764,17 @@ public class SpreadSystem {
                 Draw.rect(fReg, cx, cy, eyeSize, eyeSize);
             }
             if (pReg != null && pReg.found()) {
-                Draw.rect(pReg, cx, cy, eyeSize, eyeSize);
+                // Keeps the inner white middle pupil centered inside the diamond while allowing red outer aura to touch/poke!
+                float pupilSize = eyeSize * 0.74f;
+                Draw.rect(pReg, cx, cy, pupilSize, pupilSize);
             }
 
-            // Extra cover rectangles right over the eye in the final 0.5s of the 4s charge
+            // Cover Eye with dense black/red squares right before it vanishes unseen at 4s
             if (eyeLookCharge > 3.5f) {
-                for (int c = 0; c < 6; c++) {
-                    Draw.color(0.05f, 0.01f, 0.01f, 0.9f);
-                    Fill.rect(cx + Mathf.range(eyeSize * 0.3f), cy + Mathf.range(eyeSize * 0.3f), eyeSize * 0.55f, eyeSize * 0.35f);
+                for (int c = 0; c < 8; c++) {
+                    float coverSide = eyeSize * Mathf.random(0.4f, 0.75f);
+                    Draw.color(c % 2 == 0 ? 0.02f : 0.28f, 0.01f, 0.01f, 0.96f);
+                    Draw.rect(whiteSq, cx + Mathf.range(eyeSize * 0.28f), cy + Mathf.range(eyeSize * 0.28f), coverSide, coverSide);
                 }
             }
         }
@@ -786,20 +783,19 @@ public class SpreadSystem {
     private static void drawStretchedWordTaunt(float screenW, float screenH) {
         if (flashedWord == null || flashedWordTimer <= 0f) return;
 
-        float prevX = Fonts.def.getScaleX();
-        float prevY = Fonts.def.getScaleY();
+        float prevX = Math.max(0.05f, Fonts.def.getScaleX());
+        float prevY = Math.max(0.05f, Fonts.def.getScaleY());
 
-        // Measure base size with scale 1, then stretch to 82% width x 58% height on ANY device!
         Fonts.def.getData().setScale(1f, 1f);
         tauntLayout.setText(Fonts.def, flashedWord);
         float baseW = Math.max(1f, tauntLayout.width);
         float baseH = Math.max(1f, tauntLayout.height);
 
-        float scaleX = (screenW * 0.82f) / baseW;
-        float scaleY = (screenH * 0.58f) / baseH; // Vertically stretched across entire screen!
+        float scaleX = Math.max(0.05f, (screenW * 0.82f) / baseW);
+        float scaleY = Math.max(0.05f, (screenH * 0.58f) / baseH);
         Fonts.def.getData().setScale(scaleX, scaleY);
 
-        float alpha = 0.5f * Mathf.clamp(flashedWordTimer / 0.3f, 0f, 1f); // 50% transparent
+        float alpha = 0.5f * Mathf.clamp(flashedWordTimer / 0.3f, 0f, 1f);
         Fonts.def.setColor(0.68f, 0.04f, 0.04f, alpha);
         Fonts.def.draw(flashedWord, screenW * 0.5f, screenH * 0.5f + (baseH * scaleY) * 0.5f, 0f, Align.center, false);
 
@@ -932,9 +928,8 @@ public class SpreadSystem {
         if (u != null) SpreadTreeBlock.spreadGrowEffect.at(wx, wy);
     }
 
-    // HL2 Headcrab latching + 30s drain math + flanker handling
     public static int getHostLatchCap(Unit host) {
-        if (host.hitSize < 12f) return 1; // Tier 1 = max 1 latched
+        if (host.hitSize < 12f) return 1;
         if (host.hitSize < 18f) return 3;
         if (host.hitSize < 24f) return 5;
         if (host.hitSize < 32f) return 8;
@@ -970,13 +965,11 @@ public class SpreadSystem {
             }
             float dt = Time.delta / 60f;
             st.lifeRemaining -= dt;
-            // Sticks right onto the host body
             float dist = Math.max(2f, st.host.hitSize * 0.55f);
             seedler.set(st.host.x + Angles.trnsx(st.offsetAng, dist), st.host.y + Angles.trnsy(st.offsetAng, dist));
             seedler.rotation = seedler.angleTo(st.host);
             seedler.vel.setZero();
 
-            // 30s balance drain: ~1.5% max HP/sec + 4 flat dps (takes multiple Seedlers to kill!)
             float drainDps = st.host.maxHealth * 0.015f + 4f;
             st.host.damage(drainDps * dt);
             applyUnitCorruption(st.host, 2.5f * dt);
@@ -988,7 +981,6 @@ public class SpreadSystem {
             return;
         }
 
-        // Try latching onto nearby open grounded enemy!
         Unit openHost = Units.closestEnemy(seedler.team, seedler.x, seedler.y, 16f,
             u -> u.isGrounded() && canAcceptMoreSeedlers(u));
         if (openHost != null) {
@@ -999,7 +991,6 @@ public class SpreadSystem {
             nl.lifeRemaining = 30f;
             seedlerLatches.put(seedler.id, nl);
         } else {
-            // Crowded host nearby -> spread roots under ground while waiting!
             Tile t = Vars.world.tileWorld(seedler.x, seedler.y);
             if (t != null && !isInfectedFloor(t) && canSpreadHere(t) && Mathf.chanceDelta(0.05)) {
                 infectTile(t, 0.1f, false);
@@ -1061,7 +1052,7 @@ public class SpreadSystem {
         if (st == null) {
             st = new FloorState();
             st.rotIndex = Mathf.randomSeed(pos, 0, 3);
-            st.bigRootTile = (Mathf.mod(tile.x + tile.y * 2, 4) == 0); // Spaced-out so no stacking!
+            st.bigRootTile = (Mathf.mod(tile.x + tile.y * 2, 4) == 0);
             floorStates.put(pos, st);
             floorKeys.add(pos);
         }
@@ -1119,7 +1110,6 @@ public class SpreadSystem {
     private static void updateFloorsThrottled(float elapsedSec) {
         if (floorKeys.isEmpty()) return;
 
-        // Frame throttling (25% of tiles per update tick for Kirin 710A!).
         int total = floorKeys.size;
         int start = floorCheckOffset % 4;
         floorCheckOffset = (floorCheckOffset + 1) % 4;
@@ -1176,7 +1166,6 @@ public class SpreadSystem {
                 }
             }
 
-            // Outer-edge root creeping until another tree spawns!
             if (!Vars.net.client() && st.ageSec >= 2.5f && Mathf.chance(0.06f)) {
                 int dir = Mathf.random(7);
                 Tile next = Vars.world.tile(tile.x + dirX[dir], tile.y + dirY[dir]);
@@ -1185,7 +1174,6 @@ public class SpreadSystem {
                 }
             }
 
-            // Mature 60s roots -> 50% chance for Tier 1 Turret or Seed Pod + Puppeteer adjacent walls/factories/turrets!
             if (!Vars.net.client() && st.ageSec >= 60f) {
                 if (tile.block() == Blocks.air && Mathf.chance(0.015f)) {
                     if (turrets.size < MAX_TURRETS && Mathf.chance(0.5f) && isTurretSpaceClear(tile, 3)) {
@@ -1195,7 +1183,6 @@ public class SpreadSystem {
                     }
                 }
 
-                // Puppeteer neighboring buildings
                 for (int i = 0; i < 4; i++) {
                     Tile n = Vars.world.tile(tile.x + dirX[i * 2 + 1], tile.y + dirY[i * 2 + 1]);
                     if (n == null || n.build == null || n.build.team == SPREAD_TEAM) continue;
@@ -1224,7 +1211,6 @@ public class SpreadSystem {
 
         PuppetState ps = new PuppetState();
         ps.build = b;
-        // 1x1 buildings = 0% turret chance; 2x2+ small chance for mini turret on an edge!
         if (b.block.size >= 2 && Mathf.chance(0.28f)) {
             ps.hasMiniTurret = true;
             ps.miniTopIndex = Mathf.random(2);
@@ -1248,10 +1234,8 @@ public class SpreadSystem {
                 continue;
             }
 
-            // Original turrets/factories stay static & off!
             b.applySlowdown(0f, 20f);
 
-            // Infected Ground Factory spawns Infected Daggers!
             if (!Vars.net.client() && b instanceof UnitFactoryBuild) {
                 ps.factorySpawnTimer += elapsedSec;
                 if (ps.factorySpawnTimer >= 8f) {
@@ -1262,7 +1246,6 @@ public class SpreadSystem {
                 }
             }
 
-            // Mini edge-turret on 2x2+ Puppeteered buildings shoots small wooden splinters
             if (ps.hasMiniTurret) {
                 ps.miniFireTimer += elapsedSec;
                 float tx = b.x + ps.miniOffX;
@@ -1293,7 +1276,6 @@ public class SpreadSystem {
             if (b == null || !b.isValid()) continue;
 
             float sizePx = b.block.size * 8f;
-            // Darken building (not pitch black so still recognizable) + roots on top
             Draw.z(Layer.blockOver + 0.1f);
             Draw.color(0.08f, 0.02f, 0.02f, 0.55f);
             Fill.rect(b.x, b.y, sizePx, sizePx);
@@ -1323,7 +1305,6 @@ public class SpreadSystem {
         int maxX = Math.min(Vars.world.width() - 1, Mathf.ceil((bounds.x + bounds.width + 24f) / 8f));
         int maxY = Math.min(Vars.world.height() - 1, Mathf.ceil((bounds.y + bounds.height + 24f) / 8f));
 
-        // 1. Curved 200x200 spread-ground tinted dark red -> pure black (slightly larger than root!)
         Draw.z(Layer.floor + 0.4f);
         for (int tx = minX; tx <= maxX; tx++) {
             for (int ty = minY; ty <= maxY; ty++) {
@@ -1350,7 +1331,6 @@ public class SpreadSystem {
             }
         }
 
-        // 2. 200x200 roots on top: 32x32 (8f) normally, spaced-out tiles grow up to 75x75 (18.75f) over 60s!
         TextureRegion rootReg = ModBlocks.spreadFloor != null ? ModBlocks.spreadFloor.rootSprite : null;
         if (rootReg != null && rootReg.found()) {
             Draw.z(Layer.floor + 0.6f);
@@ -1400,7 +1380,6 @@ public class SpreadSystem {
                 }
             }
 
-            // Stage 3-4 corrupted units trail roots while walking!
             UnitCorruptState cst = corruptedUnits.get(u.id);
             if (cst != null && cst.stage >= 3f && u.moving() && !Vars.net.client()) {
                 cst.walkRootTimer += elapsedSec;

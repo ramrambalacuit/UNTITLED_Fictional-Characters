@@ -4,13 +4,17 @@ import arc.Core;
 import arc.graphics.Color;
 import arc.graphics.g2d.Draw;
 import arc.graphics.g2d.TextureRegion;
+import arc.math.Angles;
 import arc.math.Mathf;
 import arc.util.Time;
+import arc.util.Tmp;
 import mindustry.content.Fx;
 import mindustry.content.StatusEffects;
 import mindustry.entities.Fires;
+import mindustry.entities.Leg;
 import mindustry.entities.bullet.BasicBulletType;
 import mindustry.gen.LegsUnit;
+import mindustry.gen.Legsc;
 import mindustry.gen.Sounds;
 import mindustry.gen.Unit;
 import mindustry.graphics.Layer;
@@ -22,14 +26,16 @@ public class SeedlerUnitType extends UnitType {
     public final TextureRegion[] bodyVariants = new TextureRegion[4];
     public TextureRegion tentacle1;
     public TextureRegion tentacle2;
+    private boolean customLegsLoaded = false;
 
     public SeedlerUnitType(String name, int legs, boolean hideFromMenu) {
         super(name);
         localizedName = "[#6b0b0b]SEEDLER[]";
+        outlineColor = Color.valueOf("3C2B1A");
+        hidden = true;
         constructor = LegsUnit::create;
         aiController = InfectedMeleeAI::new;
 
-        hidden = hideFromMenu;
         health = 50f;
         armor = 0f;
         speed = 0.92f;
@@ -41,31 +47,29 @@ public class SeedlerUnitType extends UnitType {
         targetAir = false;
         targetGround = true;
 
-        // Spider leg calibration (~24-32px sprites)
-        outlineColor = Color.valueOf("3C2B1A");
-legCount = legs;
-legLength = 9.5f;
-legBaseOffset = 2.0f; // Tucked inside 32x32 body so zero gaps
-legExtension = -2.5f;
-legMinLength = 0.25f;
-legMaxLength = 1.15f;
-legPairOffset = 0.3f;
-legSpeed = 0.28f;
-legGroupSize = 2;
-rippleScale = 0.1f;
+        // 32x32 geometric spider calibration (zero gaps)
+        legCount = legs;
+        legLength = 7.5f;
+        legBaseOffset = 2f;
+        legExtension = -2f;
+        legMinLength = 0.4f;
+        legMaxLength = 1.15f;
+        legSpeed = 0.28f;
+        legGroupSize = 2;
+        rippleScale = 0.08f;
 
         weapons.add(new Weapon("seedler-bite") {{
             x = 0f;
             y = 0f;
             mirror = false;
-            reload = 36f;
-            shootCone = 360f;
+            reload = 38f;
+            shootCone = 180f;
             shootSound = Sounds.none;
-            bullet = new BasicBulletType(3.5f, 8f) {{
+            bullet = new BasicBulletType(3.4f, 6f) {{
                 width = 0f;
                 height = 0f;
-                lifetime = 5f;
-                hitSize = 8f;
+                lifetime = 4f;
+                hitSize = 7f;
                 status = ModStatuses.spreadCorruption;
                 statusDuration = 180f;
                 shootEffect = Fx.none;
@@ -96,6 +100,7 @@ rippleScale = 0.1f;
         }
 
         TextureRegion customLeg = findUnitSprite("seedler-leg");
+        customLegsLoaded = customLeg.found();
         legRegion = customLeg.found() ? customLeg : Core.atlas.find("atrax-leg");
 
         TextureRegion customBase = findUnitSprite("seedler-leg-base");
@@ -141,6 +146,38 @@ rippleScale = 0.1f;
     }
 
     @Override
+    public <T extends Unit & Legsc> void drawLegs(T unit) {
+        if (!customLegsLoaded) {
+            super.drawLegs(unit);
+            return;
+        }
+
+        Draw.z(Layer.groundUnit - 0.03f);
+        Draw.color();
+        for (Leg leg : unit.legs()) {
+            Tmp.v1.set(leg.base).sub(unit.x, unit.y).setLength(legBaseOffset).add(unit.x, unit.y);
+            drawUpSegment(legRegion, Tmp.v1.x, Tmp.v1.y, leg.joint.x, leg.joint.y);
+            drawUpSegment(legBaseRegion, leg.joint.x, leg.joint.y, leg.base.x, leg.base.y);
+            if (jointRegion.found()) {
+                Draw.rect(jointRegion, leg.joint.x, leg.joint.y);
+            }
+            if (footRegion.found()) {
+                Draw.rect(footRegion, leg.base.x, leg.base.y, Angles.angle(leg.joint.x, leg.joint.y, leg.base.x, leg.base.y) - 90f);
+            }
+        }
+        Draw.reset();
+    }
+
+    private void drawUpSegment(TextureRegion reg, float x1, float y1, float x2, float y2) {
+        if (!reg.found()) return;
+        float len = Mathf.dst(x1, y1, x2, y2);
+        if (len < 0.1f) return;
+        float ang = Angles.angle(x1, y1, x2, y2) - 90f;
+        float w = reg.width * reg.scl();
+        Draw.rect(reg, (x1 + x2) * 0.5f, (y1 + y2) * 0.5f, w, len, ang);
+    }
+
+    @Override
     public void drawBody(Unit unit) {
         int idx = Mathf.mod(unit.id, 4);
         TextureRegion chosen = bodyVariants[idx].found() ? bodyVariants[idx] : region;
@@ -148,20 +185,53 @@ rippleScale = 0.1f;
         float spinOffset = Mathf.randomSeed(unit.id, 0f, 360f);
         float drawRot = unit.rotation - 90f + spinOffset * 0.25f;
 
-        Draw.z(Layer.groundUnit + 0.05f);
-        if (tentacle1.found()) {
-            float sway = Mathf.sin(Time.time + unit.id * 5f, 9f, 20f);
-            Draw.rect(tentacle1, unit.x, unit.y, drawRot + sway);
-        }
-        if (tentacle2.found()) {
-            float sway = Mathf.cos(Time.time + unit.id * 5f, 9f, 20f);
-            Draw.rect(tentacle2, unit.x, unit.y, drawRot + sway);
-        }
+        // Draw 2-3 jointed tentacles around free Seedlers, or 1 latched tentacle onto host!
+        drawTentacles(unit);
 
+        Draw.z(Layer.groundUnit + 0.05f);
         if (chosen.found()) {
             Draw.color(Color.white);
             Draw.rect(chosen, unit.x, unit.y, drawRot);
         }
         Draw.reset();
+    }
+
+    private void drawTentacles(Unit unit) {
+        if (!tentacle1.found() && !tentacle2.found()) return;
+        Draw.z(Layer.groundUnit + 0.03f);
+
+        Unit latchedHost = SpreadSystem.getLatchedHost(unit);
+        if (latchedHost != null && latchedHost.isAdded() && !latchedHost.dead) {
+            float ang = unit.angleTo(latchedHost);
+            drawJointedTentacle(unit.id, 0, unit.x, unit.y, ang, 2);
+            return;
+        }
+
+        int tentacleCount = Mathf.randomSeed(unit.id + 11, 2, 3);
+        int jointCount = Mathf.randomSeed(unit.id + 23, 2, 3);
+        for (int t = 0; t < tentacleCount; t++) {
+            float baseAng = unit.rotation + (360f / tentacleCount) * t + Mathf.sin(Time.time + unit.id * 3f + t * 20f, 12f, 22f);
+            drawJointedTentacle(unit.id, t, unit.x, unit.y, baseAng, jointCount);
+        }
+    }
+
+    private void drawJointedTentacle(int seed, int tIndex, float startX, float startY, float ang, int joints) {
+        float cx = startX;
+        float cy = startY;
+        float curAng = ang;
+
+        for (int j = 0; j < joints; j++) {
+            boolean pickTwo = Mathf.randomSeed(seed * 17L + tIndex * 7L + j, 0, 1) == 1;
+            TextureRegion seg = (pickTwo && tentacle2.found()) ? tentacle2 : (tentacle1.found() ? tentacle1 : tentacle2);
+            if (!seg.found()) break;
+
+            float segLen = Math.max(4f, seg.height * seg.scl());
+            curAng += Mathf.sin(Time.time + seed + j * 15f + tIndex * 9f, 10f, 14f);
+            float nx = cx + Angles.trnsx(curAng, segLen);
+            float ny = cy + Angles.trnsy(curAng, segLen);
+            Draw.rect(seg, (cx + nx) * 0.5f, (cy + ny) * 0.5f, seg.width * seg.scl(), segLen, curAng - 90f);
+            cx = nx;
+            cy = ny;
+        }
     }
 }

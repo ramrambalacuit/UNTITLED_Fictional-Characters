@@ -185,7 +185,6 @@ public class SeedlerUnitType extends UnitType {
         float spinOffset = Mathf.randomSeed(unit.id, 0f, 360f);
         float drawRot = unit.rotation - 90f + spinOffset * 0.25f;
 
-        // Draw 2-3 jointed tentacles around free Seedlers, or 1 latched tentacle onto host!
         drawTentacles(unit);
 
         Draw.z(Layer.groundUnit + 0.05f);
@@ -203,7 +202,9 @@ public class SeedlerUnitType extends UnitType {
         Unit latchedHost = SpreadSystem.getLatchedHost(unit);
         if (latchedHost != null && latchedHost.isAdded() && !latchedHost.dead) {
             float ang = unit.angleTo(latchedHost);
-            drawJointedTentacle(unit.id, 0, unit.x, unit.y, ang, 2);
+            float sx = unit.x + Angles.trnsx(ang, 4f);
+            float sy = unit.y + Angles.trnsy(ang, 4f);
+            drawJointedTentacle(unit.id, 0, sx, sy, ang, 2);
             return;
         }
 
@@ -211,7 +212,10 @@ public class SeedlerUnitType extends UnitType {
         int jointCount = Mathf.randomSeed(unit.id + 23, 2, 3);
         for (int t = 0; t < tentacleCount; t++) {
             float baseAng = unit.rotation + (360f / tentacleCount) * t + Mathf.sin(Time.time + unit.id * 3f + t * 20f, 12f, 22f);
-            drawJointedTentacle(unit.id, t, unit.x, unit.y, baseAng, jointCount);
+            // Start from body edge so tentacles always extend visibly outside the 32x32 body!
+            float sx = unit.x + Angles.trnsx(baseAng, 4.5f);
+            float sy = unit.y + Angles.trnsy(baseAng, 4.5f);
+            drawJointedTentacle(unit.id, t, sx, sy, baseAng, jointCount);
         }
     }
 

@@ -27,6 +27,8 @@ import mindustry.graphics.Layer;
 import mindustry.type.Category;
 import mindustry.world.Block;
 import mindustry.world.Tile;
+import mindustry.world.blocks.defense.turrets.Turret;
+import mindustry.world.blocks.units.UnitFactory.UnitFactoryBuild;
 import mindustry.world.meta.BlockFlag;
 import mindustry.world.meta.BuildVisibility;
 
@@ -34,8 +36,8 @@ public class SpreadTreeBlock extends Block {
     private static final int[] dirX = {-1, 0, 1, -1, 1, -1, 0, 1};
     private static final int[] dirY = {-1, -1, -1, 0, 0, 1, 1, 1};
 
-    public float baseSpreadInterval = 22f;    // Constant fast creeping
-    public float treeSpawnInterval = 185f;    // ~3s base sprout interval
+    public float baseSpreadInterval = 22f;
+    public float treeSpawnInterval = 185f;
     public float damageInterval = 15f;
     public float neighborDamagePerSec = 95f;
     public float unitAuraRange = 46f;
@@ -138,11 +140,15 @@ public class SpreadTreeBlock extends Block {
             spawnInProgress = 0f;
         }
 
+        public float getSpreadRadiusWorld() {
+            return (5.2f * 8f) * randomScale + 12f;
+        }
+
         @Override
         public void created() {
             super.created();
             randomAngle = Mathf.random(360f);
-            randomScale = Mathf.random(0.60f, 1.00f); // Up to 320px max
+            randomScale = Mathf.random(0.60f, 1.00f);
             useSecondSprite = Mathf.chance(0.5);
         }
 
@@ -208,8 +214,11 @@ public class SpreadTreeBlock extends Block {
 
                         Building other = near.build;
                         if (other != null && other != this && other.team != SpreadSystem.SPREAD_TEAM && other.isValid()) {
-                            if (hitIds.add(other.id)) {
-                                other.damage(hitDamage);
+                            // Do not melt turrets/factories so Puppeteer can hijack them!
+                            if (!(other.block instanceof Turret) && !(other instanceof UnitFactoryBuild)) {
+                                if (hitIds.add(other.id)) {
+                                    other.damage(hitDamage);
+                                }
                             }
                         }
                     }
@@ -218,12 +227,11 @@ public class SpreadTreeBlock extends Block {
                 Units.nearbyEnemies(SpreadSystem.SPREAD_TEAM, x, y, unitAuraRange, u -> {
                     if (u.within(x, y, unitAuraRange)) {
                         u.damage(unitAuraDps * sec);
-                        SpreadSystem.applyUnitCorruption(u, 1f);
+                        SpreadSystem.applyUnitCorruption(u, 0.25f * sec);
                     }
                 });
             }
 
-            // More trees = noticeably slower spread (balanced at 700 cap).
             int totalTrees = SpreadSystem.normalTrees.size + SpreadSystem.mainTrees.size * 12;
             float sizeSlowdown = 1f + (totalTrees / 70f);
             float beatBoost = SpreadSystem.isBeating ? 1.75f : 1f;
@@ -246,13 +254,15 @@ public class SpreadTreeBlock extends Block {
         }
 
         private void spreadFloorEdge(int attempts) {
+            float maxR = getSpreadRadiusWorld();
             for (int n = 0; n < attempts; n++) {
-                int dx = Mathf.random(-5, 5);
-                int dy = Mathf.random(-5, 5);
+                int dx = Mathf.random(-6, 6);
+                int dy = Mathf.random(-6, 6);
                 if (dx == 0 && dy == 0) continue;
 
                 Tile target = Vars.world.tile(tile.x + dx, tile.y + dy);
-                if (target != null && !SpreadSystem.isInfectedFloor(target) && SpreadSystem.canSpreadHere(target)) {
+                if (target != null && !SpreadSystem.isInfectedFloor(target) && SpreadSystem.canSpreadHere(target)
+                    && Mathf.within(x, y, target.worldx(), target.worldy(), maxR)) {
                     if ((Math.abs(dx) <= 1 && Math.abs(dy) <= 1) || hasInfectedNeighbor(target)) {
                         SpreadSystem.infectTile(target, 0.08f, Mathf.chance(0.25f));
                         return;
@@ -270,7 +280,7 @@ public class SpreadTreeBlock extends Block {
         }
 
         private void trySpreadTreeOrEvolve() {
-            if (Mathf.chance(0.025f) && SpreadSystem.canEvolveMainTree(tile, true)) {
+            if (Mathf.chance(0.025f) && SpreadSystem.canEvolveMainTree(tile, true, true)) {
                 SpreadSystem.evolveIntoMainTree(tile);
                 return;
             }
@@ -332,4 +342,4 @@ public class SpreadTreeBlock extends Block {
             Draw.reset();
         }
     }
-} 
+}

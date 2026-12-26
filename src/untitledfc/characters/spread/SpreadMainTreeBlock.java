@@ -26,6 +26,8 @@ import mindustry.graphics.Layer;
 import mindustry.type.Category;
 import mindustry.world.Block;
 import mindustry.world.Tile;
+import mindustry.world.blocks.defense.turrets.Turret;
+import mindustry.world.blocks.units.UnitFactory.UnitFactoryBuild;
 import mindustry.world.meta.BlockFlag;
 import mindustry.world.meta.BuildVisibility;
 import untitledfc.characters.spread.SpreadTreeBlock.SpreadTreeBuild;
@@ -134,11 +136,15 @@ public class SpreadMainTreeBlock extends Block {
             burstRing = 99;
         }
 
+        public float getSpreadRadiusWorld() {
+            return (9.5f * 8f) * randomScale + 16f;
+        }
+
         @Override
         public void created() {
             super.created();
             randomAngle = Mathf.random(360f);
-            randomScale = Mathf.random(0.75f, 1.00f); // Always bigger than 320px normal trees
+            randomScale = Mathf.random(0.75f, 1.00f);
             burstTreesTarget = Mathf.random(2, 4);
         }
 
@@ -233,7 +239,9 @@ public class SpreadMainTreeBlock extends Block {
                         if (near == null) continue;
                         Building other = near.build;
                         if (other != null && other != this && other.team != SpreadSystem.SPREAD_TEAM && other.isValid()) {
-                            if (hitIds.add(other.id)) other.damage(hitDamage);
+                            if (!(other.block instanceof Turret) && !(other instanceof UnitFactoryBuild)) {
+                                if (hitIds.add(other.id)) other.damage(hitDamage);
+                            }
                         }
                     }
                 }
@@ -241,7 +249,7 @@ public class SpreadMainTreeBlock extends Block {
                 Units.nearbyEnemies(SpreadSystem.SPREAD_TEAM, x, y, unitAuraRange, u -> {
                     if (u.within(x, y, unitAuraRange)) {
                         u.damage(unitAuraDps * sec);
-                        SpreadSystem.applyUnitCorruption(u, 2f);
+                        SpreadSystem.applyUnitCorruption(u, 0.4f * sec);
                     }
                 });
             }
@@ -254,11 +262,13 @@ public class SpreadMainTreeBlock extends Block {
             if (floorTimer >= baseSpreadInterval * sizeSlowdown) {
                 floorTimer -= baseSpreadInterval * sizeSlowdown;
                 if (!Vars.net.client()) {
+                    float maxR = getSpreadRadiusWorld();
                     for (int i = 0; i < 4; i++) {
-                        int dx = Mathf.random(-8, 8);
-                        int dy = Mathf.random(-8, 8);
+                        int dx = Mathf.random(-10, 10);
+                        int dy = Mathf.random(-10, 10);
                         Tile dest = Vars.world.tile(tile.x + dx, tile.y + dy);
-                        if (dest != null && !SpreadSystem.isInfectedFloor(dest) && SpreadSystem.canSpreadHere(dest)) {
+                        if (dest != null && !SpreadSystem.isInfectedFloor(dest) && SpreadSystem.canSpreadHere(dest)
+                            && Mathf.within(x, y, dest.worldx(), dest.worldy(), maxR)) {
                             SpreadSystem.infectTile(dest, 0.14f, i == 0 && Mathf.chance(0.35f));
                             break;
                         }

@@ -18,11 +18,13 @@ public class ModStatuses {
             effect = Fx.none;
         }};
 
+        // Root Tangle Pin: cannot move, 40% fire rate, 0 pin damage.
         spreadRootTrap = new StatusEffect("spread-root-trap") {{
-            localizedName = "Root Snare";
+            localizedName = "Root Tangle";
             show = false;
-            speedMultiplier = 0.16f;
-            damage = 0.45f;
+            speedMultiplier = 0.001f;
+            reloadMultiplier = 0.40f;
+            damage = 0f;
             color = Color.valueOf("240404");
             effect = Fx.none;
         }};

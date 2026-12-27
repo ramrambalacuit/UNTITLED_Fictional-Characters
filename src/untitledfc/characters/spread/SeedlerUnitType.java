@@ -8,6 +8,7 @@ import arc.math.Angles;
 import arc.math.Mathf;
 import arc.util.Time;
 import arc.util.Tmp;
+import mindustry.Vars;
 import mindustry.content.Fx;
 import mindustry.content.StatusEffects;
 import mindustry.entities.Fires;
@@ -36,9 +37,11 @@ public class SeedlerUnitType extends UnitType {
         constructor = LegsUnit::create;
         aiController = InfectedMeleeAI::new;
 
-        health = 50f;
+        health = 80f;
         armor = 0f;
         speed = 0.92f;
+        accel = 0.08f; // Organic startup momentum
+        drag = 0.06f;
         hitSize = 7f;
         range = 14f;
         rotateSpeed = 8f;
@@ -47,7 +50,6 @@ public class SeedlerUnitType extends UnitType {
         targetAir = false;
         targetGround = true;
 
-        // 32x32 geometric spider calibration (zero gaps)
         legCount = legs;
         legLength = 7.5f;
         legBaseOffset = 2f;
@@ -143,6 +145,10 @@ public class SeedlerUnitType extends UnitType {
     public void killed(Unit unit) {
         super.killed(unit);
         SpreadSystem.onSeedlerRemoved(unit);
+        if (!Vars.headless) {
+            SpreadTreeBlock.spreadGrowEffect.at(unit.x, unit.y);
+            Sounds.plantBreak.at(unit.x, unit.y, 1.15f, 0.5f);
+        }
     }
 
     @Override
@@ -184,13 +190,16 @@ public class SeedlerUnitType extends UnitType {
 
         float spinOffset = Mathf.randomSeed(unit.id, 0f, 360f);
         float drawRot = unit.rotation - 90f + spinOffset * 0.25f;
+        float puff = SpreadSystem.breatheScale(unit.id * 9f, 30f, 0.055f);
 
         drawTentacles(unit);
 
         Draw.z(Layer.groundUnit + 0.05f);
         if (chosen.found()) {
             Draw.color(Color.white);
-            Draw.rect(chosen, unit.x, unit.y, drawRot);
+            Draw.rect(chosen, unit.x, unit.y,
+                chosen.width * chosen.scl() * puff,
+                chosen.height * chosen.scl() * puff, drawRot);
         }
         Draw.reset();
     }
@@ -212,7 +221,6 @@ public class SeedlerUnitType extends UnitType {
         int jointCount = Mathf.randomSeed(unit.id + 23, 2, 3);
         for (int t = 0; t < tentacleCount; t++) {
             float baseAng = unit.rotation + (360f / tentacleCount) * t + Mathf.sin(Time.time + unit.id * 3f + t * 20f, 12f, 22f);
-            // Start from body edge so tentacles always extend visibly outside the 32x32 body!
             float sx = unit.x + Angles.trnsx(baseAng, 4.5f);
             float sy = unit.y + Angles.trnsy(baseAng, 4.5f);
             drawJointedTentacle(unit.id, t, sx, sy, baseAng, jointCount);
@@ -238,4 +246,4 @@ public class SeedlerUnitType extends UnitType {
             cy = ny;
         }
     }
-}
+} 

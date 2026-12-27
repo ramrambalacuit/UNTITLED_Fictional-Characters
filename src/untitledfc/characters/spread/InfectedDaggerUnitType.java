@@ -50,9 +50,11 @@ public class InfectedDaggerUnitType extends UnitType {
         constructor = MechUnit::create;
         aiController = InfectedMeleeAI::new;
 
-        health = 320f;
+        health = 580f;
         armor = 2f;
         speed = 0.62f;
+        accel = 0.06f; // Smooth organic startup momentum
+        drag = 0.05f;
         hitSize = 9f;
         range = 16f;
         rotateSpeed = 6f;
@@ -160,13 +162,13 @@ public class InfectedDaggerUnitType extends UnitType {
 
     @Override
     public void drawMech(Mechc mech) {
-        // Custom left/right legs + base are drawn inside drawBody.
     }
 
     @Override
     public void drawBody(Unit unit) {
         float rot = unit.rotation - 90f;
         float walkCycle = unit.moving() ? Mathf.sin(Time.time + unit.id * 7f, 4.5f, 3.2f) : 0f;
+        float puff = SpreadSystem.breatheScale(unit.id * 13f, 36f, 0.045f);
 
         float anim = thrustAnim.get(unit.id, 0f);
         float thrustOffset = anim > 10f ? -2.8f : (anim > 0f ? (anim / 10f) * 6.5f : 0f);
@@ -183,10 +185,12 @@ public class InfectedDaggerUnitType extends UnitType {
 
         Draw.z(Layer.groundUnit);
         if (customBase.found()) {
-            Draw.rect(customBase, unit.x + tx * 0.5f, unit.y + ty * 0.5f, rot);
+            Draw.rect(customBase, unit.x + tx * 0.5f, unit.y + ty * 0.5f,
+                customBase.width * customBase.scl() * puff, customBase.height * customBase.scl() * puff, rot);
         }
         if (region.found()) {
-            Draw.rect(region, unit.x + tx, unit.y + ty, rot);
+            Draw.rect(region, unit.x + tx, unit.y + ty,
+                region.width * region.scl() * puff, region.height * region.scl() * puff, rot);
         }
         Draw.reset();
     }

@@ -25,8 +25,7 @@ import mindustry.world.meta.BlockFlag;
 import mindustry.world.meta.BuildVisibility;
 
 public class SeedPodBlock extends Block {
-    public float growSeconds = 3f; // 3 seconds per stacked charge
-    public int maxCharges = 5;     // Stacks up to 5 Seedlers
+    public float growSeconds = 3f; // 3 seconds to mature egg
     public float fireDamageMultiplier = 3f;
 
     public SeedPodBlock(String name) {
@@ -68,7 +67,7 @@ public class SeedPodBlock extends Block {
 
     public class SeedPodBuild extends Building {
         private float growTimer = 0f;
-        private int charges = 0;
+        private boolean readyToHatch = false;
         private float rootCheckTimer = 0f;
 
         @Override
@@ -108,19 +107,18 @@ public class SeedPodBlock extends Block {
                 }
             }
 
-            if (charges < maxCharges) {
+            if (!readyToHatch) {
                 growTimer += delta() / 60f;
                 if (growTimer >= growSeconds) {
-                    growTimer -= growSeconds;
-                    charges++;
+                    readyToHatch = true;
                 }
             }
 
-            // Holds stacked charges if Seedlers are at cap, pops immediately when a slot opens!
-            if (charges > 0 && !Vars.net.client() && SpreadSystem.canSpawnSeedler()) {
-                charges--;
-                SpreadSystem.spawnSeedler(x + Mathf.range(4f), y + Mathf.range(4f));
+            // Egg behavior: waits if Seedler cap is full, hatches 1 SEEDLER and pops!
+            if (readyToHatch && !Vars.net.client() && SpreadSystem.canSpawnSeedler()) {
+                SpreadSystem.spawnSeedler(x + Mathf.range(3f), y + Mathf.range(3f));
                 SpreadTreeBlock.spreadGrowEffect.at(x, y);
+                kill();
             }
         }
 
@@ -155,15 +153,16 @@ public class SeedPodBlock extends Block {
 
         @Override
         public void draw() {
-            float breathe = SpreadSystem.breatheScale(id * 3f, 38f, 0.08f);
+            float pulseSpeed = readyToHatch ? 14f : 38f;
+            float breathe = SpreadSystem.breatheScale(id * 3f, pulseSpeed, readyToHatch ? 0.14f : 0.08f);
             Draw.z(Layer.blockOver + 0.2f);
             if (region.found() && region != Core.atlas.find("error")) {
                 Draw.rect(region, x, y, region.width * region.scl() * breathe, region.height * region.scl() * breathe);
             } else {
                 Draw.color(Color.valueOf("3C2B1A"));
                 Fill.circle(x, y, 3.6f * breathe);
-                Draw.color(Color.valueOf("7a1212"));
-                Fill.circle(x, y, (1.6f + charges * 0.3f) * breathe);
+                Draw.color(readyToHatch ? Color.valueOf("b82222") : Color.valueOf("7a1212"));
+                Fill.circle(x, y, (readyToHatch ? 2.8f : 1.8f) * breathe);
             }
             Draw.reset();
         }

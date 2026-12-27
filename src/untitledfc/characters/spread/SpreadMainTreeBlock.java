@@ -52,7 +52,7 @@ public class SpreadMainTreeBlock extends Block {
         super(name);
         localizedName = "[#6b0b0b]Nosoi Heart[]";
         size = 2;
-        health = 18000;
+        health = 30000;
         solid = true;
         destructible = true;
         update = true;
@@ -116,6 +116,7 @@ public class SpreadMainTreeBlock extends Block {
         private float floorTimer = 0f;
         private float treeTimer = 0f;
         private float damageTimer = 0f;
+        private boolean healedThisBeat = false;
 
         private boolean playEntranceAnim = true;
         private float entranceTimer = 0f;
@@ -210,6 +211,16 @@ public class SpreadMainTreeBlock extends Block {
                 if (Mathf.chanceDelta(0.18)) {
                     SpreadTreeBlock.spreadBurnEffect.at(x + Mathf.range(8f), y + Mathf.range(8f));
                 }
+            }
+
+            // Heal wave on every Main Heartbeat when any nearby tree/turret/unit took damage!
+            if (SpreadSystem.isBeating) {
+                if (!healedThisBeat) {
+                    healedThisBeat = true;
+                    SpreadSystem.triggerHealPulse(x, y, 11f * 8f, 180f, 80f);
+                }
+            } else {
+                healedThisBeat = false;
             }
 
             if (playEntranceAnim) {

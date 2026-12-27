@@ -32,7 +32,7 @@ public class InfectedMeleeAI extends AIController {
         boolean isSeedler = unit.type instanceof SeedlerUnitType;
         boolean raiding = SpreadSystem.isRaiding(unit);
 
-        // 1. Smart Raid (No retreat — Daggers ram front, Seedlers latch units & infect buildings!)
+        // 1. Smart Raid (NO retreat — never retreats even at low HP!)
         if (raiding) {
             if (timer.get(timerTarget2, 20f) || invalid(chaseTarget)) {
                 if (isSeedler) {
@@ -54,18 +54,35 @@ public class InfectedMeleeAI extends AIController {
                 unit.lookAt(chaseTarget);
                 if (unit.moving() && !isSeedler) SpreadSystem.spawnDaggerSmoke(unit);
 
-                // Raider Seedler infects enemy buildings on contact!
                 if (isSeedler && chaseTarget instanceof Building b && unit.within(b, b.block.size * 4f + 10f)) {
                     SpreadSystem.seedlerInfectBuilding(b, Time.delta / 60f);
                 }
             } else {
-                // Target cleared/failed -> re-route or grow forest right here!
                 SpreadSystem.onRaidUnitIdle(unit);
             }
             return;
         }
 
-        // 2. Scan for nearby enemies
+        // 2. Injured non-raiding guards retreat to Main Heart / Healing Root to heal!
+        if (!isSeedler && unit.health < unit.maxHealth * 0.45f) {
+            Building healer = SpreadSystem.findNearestHealer(unit.x, unit.y);
+            if (healer != null) {
+                moveTo(healer, 14f, 20f);
+                faceMovement();
+                return;
+            }
+        }
+
+        // 3. Trap Root "fishing rod" ping -> Seedlers & guards rush to neutralize caught prey!
+        Unit caughtPrey = SpreadSystem.getTrapPingTargetNear(unit.x, unit.y, 260f);
+        if (caughtPrey != null && !caughtPrey.dead) {
+            moveTo(caughtPrey, 4f, 16f);
+            unit.lookAt(caughtPrey);
+            if (unit.moving() && !isSeedler) SpreadSystem.spawnDaggerSmoke(unit);
+            return;
+        }
+
+        // 4. Scan for nearby enemies
         if (timer.get(timerTarget2, 20f) || invalid(chaseTarget)) {
             if (isSeedler) {
                 Unit openHost = Units.closestEnemy(unit.team, unit.x, unit.y, AGRO_SCAN_RANGE,
@@ -96,7 +113,7 @@ public class InfectedMeleeAI extends AIController {
             return;
         }
 
-        // 3. Hive Mind Defense (guard units only)
+        // 5. Hive Mind Defense (non-raiding guards only)
         if (!isSeedler && SpreadSystem.hasDefenseAlertNear(unit.x, unit.y, 260f)) {
             moveTo(SpreadSystem.getDefenseAlertPos(), 8f, 20f);
             faceMovement();
@@ -104,7 +121,7 @@ public class InfectedMeleeAI extends AIController {
             return;
         }
 
-        // 4. Calmly roam near nearest living Nosoi tree
+        // 6. Calmly roam near nearest living Nosoi tree
         roamTimer -= Time.delta;
         if (!hasRoamPoint || roamTimer <= 0f || unit.within(roamPoint, 10f)) {
             roamTimer = Mathf.random(90f, 180f);

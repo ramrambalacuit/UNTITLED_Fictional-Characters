@@ -47,7 +47,10 @@ import mindustry.graphics.Layer;
 import mindustry.ui.Fonts;
 import mindustry.world.Block;
 import mindustry.world.Tile;
+import mindustry.world.blocks.defense.Wall;
 import mindustry.world.blocks.defense.turrets.Turret;
+import mindustry.world.blocks.storage.CoreBlock.CoreBuild;
+import mindustry.world.blocks.units.UnitFactory;
 import mindustry.world.blocks.units.UnitFactory.UnitFactoryBuild;
 import untitledfc.characters.spread.SeedPodBlock.SeedPodBuild;
 import untitledfc.characters.spread.SpreadMainTreeBlock.SpreadMainTreeBuild;
@@ -122,17 +125,21 @@ public class SpreadSystem {
 
     private static final Vec2 defenseAlertPos = new Vec2();
     private static float defenseAlertTimer = 0f;
+    private static Teamc currentRaidTarget = null;
 
     private static final String[] WORLD_WORD_LIST = {"SEED", "WAKEFULNESS", "SPREAD", "NOSOI", "DECAY"};
     private static final Seq<WorldWord> worldWords = new Seq<>();
 
+    // World Eye + 1.5s Appear/Disappear + Trail Squares + 50% Stretched Word Taunt
     private static final String[] TAUNT_WORDS = {"SEED", "WAKEFULNESS", "SPREAD", "NOSOI", "DECAY"};
     private static final GlyphLayout tauntLayout = new GlyphLayout();
     private static boolean eyeExists = false;
     private static float eyeWorldX = 0f;
     private static float eyeWorldY = 0f;
-    private static float eyeLifetime = 0f;
-    private static float eyeLookCharge = 0f;
+    private static float eyeAppearTimer = 0f;     // 0 -> 1.5s entrance before timers start
+    private static float eyeDisappearTimer = 0f;  // 0 -> 1.2s fade out if timer runs out unseen
+    private static float eyeLifetime = 0f;        // 30s
+    private static float eyeLookCharge = 0f;      // 4s
     private static boolean eyeChargePlaying = false;
     private static float eyeSpawnTimer = 50f;
     private static float eyeHideGlitchTimer = 0f;
@@ -142,6 +149,7 @@ public class SpreadSystem {
     private static String flashedWord = null;
     private static float flashedWordTimer = 0f;
     private static final Seq<GlitchSquare> glitchSquares = new Seq<>();
+    private static final Seq<EyeTrailSquare> eyeTrailSquares = new Seq<>();
 
     public static final BulletType miniTurretSpike = new BasicBulletType(5.0f, 9f) {{
         width = 5f;
@@ -174,6 +182,7 @@ public class SpreadSystem {
         public float ageSec;
         public float corruption;
         public float healTimer;
+        public float graceTimer;
         public float cooldown;
         public float exposedTimer;
         public int rotIndex;
@@ -184,9 +193,11 @@ public class SpreadSystem {
     public static class PuppetState {
         public Building build;
         public boolean hasMiniTurret;
+        public boolean spawnedTree;
         public int miniTopIndex;
         public float miniOffX, miniOffY, miniRot, miniFireTimer;
         public float factorySpawnTimer;
+        public float rootGrowTimer;
     }
 
     public static class UnitCorruptState {
@@ -204,14 +215,14 @@ public class SpreadSystem {
     public static class TelegraphState {
         public int tilePos;
         public Unit target;
-        public float timer; // 0.4s bulge telegraph
+        public float timer;
         public boolean canSpread;
     }
 
     public static class TangleState {
         public Unit unit;
         public int tilePos;
-        public float timeRemaining; // 12s..20s
+        public float timeRemaining;
         public float lockedRot;
         public boolean spreadDone;
     }
@@ -223,6 +234,11 @@ public class SpreadSystem {
 
     public static class GlitchSquare {
         public float nx, ny, sizeFrac, life;
+        public boolean darkRed;
+    }
+
+    public static class EyeTrailSquare {
+        public float wx, wy, vx, vy, sizeWorld, life, maxLife;
         public boolean darkRed;
     }
 
@@ -283,7 +299,6 @@ public class SpreadSystem {
             boolean onOrNearSpread = isInfectedFloor(t) || findNearestTreeInRange(u.x, u.y, 88f) != null;
             if (!onOrNearSpread) return;
 
-            // T4-T5 unit death -> Main Heart Tree bypassing 60s CD & 18-tree/tile gates (keeps 24-tile spacing & max 5).
             if (u.type.health >= 3500f || u.type.hitSize >= 24f) {
                 triggerSculkEdgeWave(t, 4, true, true);
                 return;
@@ -322,7 +337,7 @@ public class SpreadSystem {
             if (mainTreeKillCooldown > 0f) mainTreeKillCooldown -= dtSec;
             if (defenseAlertTimer > 0f) defenseAlertTimer -= dtSec;
 
-            if (infectedCount > 0 || !mainTrees.isEmpty() || !normalTrees.isEmpty()) {
+            if (infectedCount > 0 || !mainTrees.isEmpty() || !normalTrees.isEmpty() || !puppetBuildings.isEmpty()) {
                 Vars.state.teams.updateActive(SPREAD_TEAM);
             }
 
@@ -330,7 +345,7 @@ public class SpreadSystem {
                 raidCheckTimer += dtSec;
                 if (raidCheckTimer >= 12f) {
                     raidCheckTimer = 0f;
-                    maybeLaunchBaseRaid();
+                    runSmartStrategicTick();
                 }
             }
 
@@ -342,7 +357,6 @@ public class SpreadSystem {
                 updatePuppeteeredBuildings(elapsedSec);
             }
 
-            // Lock tangled unit facing + handle telegraphs smoothly every frame!
             updateTanglesAndTelegraphs(dtSec);
 
             unitTickTimer += Time.delta;
@@ -365,6 +379,7 @@ public class SpreadSystem {
             drawVisibleInfectedFloors();
             drawTanglesAndTelegraphs();
             drawPuppeteeredOverlays();
+            drawEyeTrailsInWorld();
             drawWorldWords();
             Draw.reset();
         });
@@ -409,6 +424,7 @@ public class SpreadSystem {
         removeKeys.clear();
         worldWords.clear();
         glitchSquares.clear();
+        eyeTrailSquares.clear();
         infectedCount = 0;
         floorCheckOffset = 0;
         songTimer = 0f;
@@ -424,7 +440,10 @@ public class SpreadSystem {
         raidCheckTimer = 0f;
         mistTimer = 0f;
         defenseAlertTimer = 0f;
+        currentRaidTarget = null;
         eyeExists = false;
+        eyeAppearTimer = 0f;
+        eyeDisappearTimer = 0f;
         eyeLifetime = 0f;
         eyeLookCharge = 0f;
         eyeSpawnTimer = 50f;
@@ -488,21 +507,144 @@ public class SpreadSystem {
         return unit != null && raidingUnitIds.contains(unit.id);
     }
 
-    private static void maybeLaunchBaseRaid() {
-        int cap = getMaxDaggerCap();
-        if (cap <= 0) return;
+    public static Teamc getRaidTargetForUnit(Unit u) {
+        if (currentRaidTarget != null) {
+            if (currentRaidTarget instanceof Building b && b.isValid() && b.team != SPREAD_TEAM) return b;
+            if (currentRaidTarget instanceof Unit tu && tu.isAdded() && !tu.dead && tu.team != SPREAD_TEAM) return tu;
+        }
+        return findPriorityRaidTarget(u.x, u.y);
+    }
 
-        Seq<Unit> readyDaggers = new Seq<>();
-        for (Unit u : Groups.unit) {
-            if (u.team == SPREAD_TEAM && u.type == ModUnits.infectedDagger && !u.dead && !raidingUnitIds.contains(u.id)) {
-                readyDaggers.add(u);
+    public static void onRaidUnitIdle(Unit u) {
+        Teamc next = findPriorityRaidTarget(u.x, u.y);
+        if (next != null) {
+            currentRaidTarget = next;
+        } else if (!Vars.net.client()) {
+            // Grow forest right here if enemy targets are gone
+            Tile t = Vars.world.tileWorld(u.x, u.y);
+            if (t != null && canSpreadHere(t)) infectTile(t, 0.2f, false);
+        }
+    }
+
+    // Throttled every 12s: Smart Raid (requires 2+ Main Trees, 2 guards/Main Tree, squad >= defenders + 2) + Low-defense 2x2+ tree growth!
+    private static void runSmartStrategicTick() {
+        // 1. Random chance for Nosoi to grow a Normal Tree on a low-defense 2x2+ captured building spot!
+        if (!puppetBuildings.isEmpty() && normalTrees.size < MAX_NORMAL_TREES && Mathf.chance(0.22f)) {
+            for (IntMap.Entry<PuppetState> entry : puppetBuildings.entries()) {
+                PuppetState ps = entry.value;
+                Building b = ps.build;
+                if (b == null || !b.isValid() || ps.spawnedTree || b.block.size < 2) continue;
+                int defenders = countNearbyDefenders(b.x, b.y, 96f);
+                if (defenders <= 1 && tryGrowTreeNearCaptured(b)) {
+                    ps.spawnedTree = true;
+                    break;
+                }
             }
         }
 
-        if (readyDaggers.size >= cap && Mathf.chance(0.45f)) {
-            int keepGuards = Math.min(2, readyDaggers.size - 1);
-            for (int i = keepGuards; i < readyDaggers.size; i++) {
-                raidingUnitIds.add(readyDaggers.get(i).id);
+        // 2. Smart Raid requires 2+ Main Trees (1 Main Tree = defense only!)
+        if (mainTrees.size < 2) return;
+        if (!Mathf.chance(0.45f)) return;
+
+        int requiredGuards = mainTrees.size * 2;
+        Seq<Unit> idleDaggers = new Seq<>();
+        Seq<Unit> idleSeedlers = new Seq<>();
+
+        for (Unit u : Groups.unit) {
+            if (u.team != SPREAD_TEAM || u.dead || raidingUnitIds.contains(u.id)) continue;
+            if (u.type == ModUnits.infectedDagger) idleDaggers.add(u);
+            else if ((u.type == ModUnits.seedler || u.type == ModUnits.seedler3) && getLatchedHost(u) == null) idleSeedlers.add(u);
+        }
+
+        int surplusDaggers = idleDaggers.size - requiredGuards;
+        if (surplusDaggers <= 0) return;
+
+        int totalSquad = surplusDaggers + idleSeedlers.size;
+        SpreadMainTreeBuild origin = mainTrees.random();
+        if (origin == null || !origin.isValid()) return;
+
+        Teamc target = findPriorityRaidTarget(origin.x, origin.y);
+        if (target == null) return;
+
+        int nearbyDefenders = countNearbyDefenders(target.x(), target.y(), 96f); // ~12 tiles
+        if (totalSquad >= nearbyDefenders + 2) {
+            currentRaidTarget = target;
+            for (int i = requiredGuards; i < idleDaggers.size; i++) {
+                raidingUnitIds.add(idleDaggers.get(i).id);
+            }
+            for (int i = 0; i < idleSeedlers.size; i++) {
+                raidingUnitIds.add(idleSeedlers.get(i).id);
+            }
+        }
+    }
+
+    private static int countNearbyDefenders(float tx, float ty, float radius) {
+        int[] count = {0};
+        Units.nearbyEnemies(SPREAD_TEAM, tx, ty, radius, u -> {
+            if (u.within(tx, ty, radius)) count[0]++;
+        });
+        int rTiles = Mathf.ceil(radius / 8f);
+        int cx = Mathf.round(tx / 8f);
+        int cy = Mathf.round(ty / 8f);
+        for (int dx = -rTiles; dx <= rTiles; dx += 2) {
+            for (int dy = -rTiles; dy <= rTiles; dy += 2) {
+                Tile tile = Vars.world.tile(cx + dx, cy + dy);
+                if (tile != null && tile.build != null && tile.build.team != SPREAD_TEAM && tile.build.block instanceof Turret) {
+                    count[0]++;
+                }
+            }
+        }
+        return count[0];
+    }
+
+    // Priority: 1) small defenses -> 2) production/factories -> 3) Core last!
+    private static Teamc findPriorityRaidTarget(float fromX, float fromY) {
+        Building smallDefense = Vars.indexer.findEnemyTile(SPREAD_TEAM, fromX, fromY, 1600f,
+            b -> b.block.targetable && !(b instanceof CoreBuild) && b.block.size <= 2 && (b.block instanceof Turret || b.block instanceof Wall));
+        if (smallDefense != null) return smallDefense;
+
+        Building production = Vars.indexer.findEnemyTile(SPREAD_TEAM, fromX, fromY, 1600f,
+            b -> b.block.targetable && !(b instanceof CoreBuild) && (b instanceof UnitFactoryBuild || b.block.hasItems));
+        if (production != null) return production;
+
+        Building anyNonCore = Vars.indexer.findEnemyTile(SPREAD_TEAM, fromX, fromY, 1600f,
+            b -> b.block.targetable && !(b instanceof CoreBuild));
+        if (anyNonCore != null) return anyNonCore;
+
+        return Vars.state.teams.closestEnemyCore(fromX, fromY, SPREAD_TEAM);
+    }
+
+    private static boolean tryGrowTreeNearCaptured(Building b) {
+        if (b == null || b.block.size < 2) return false;
+        int offset = (b.block.size / 2) + 1;
+        for (int tries = 0; tries < 6; tries++) {
+            int dx = Mathf.random(-offset - 1, offset + 1);
+            int dy = Mathf.random(-offset - 1, offset + 1);
+            Tile dest = Vars.world.tile(b.tileX() + dx, b.tileY() + dy);
+            if (dest != null && dest.block() == Blocks.air && dest.floor() != null && dest.floor().placeableOn
+                && !dest.isDeep() && canSpreadHere(dest) && isSpaceClearForNormalTree(dest, 4)) {
+                dest.setBlock(ModBlocks.spreadTree, SPREAD_TEAM);
+                SpreadTreeBlock.spreadGrowEffect.at(dest.worldx(), dest.worldy());
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static void seedlerInfectBuilding(Building b, float dtSec) {
+        if (b == null || !b.isValid() || b.team == SPREAD_TEAM) return;
+        Tile t = b.tile;
+        if (t == null) return;
+        FloorState st = floorStates.get(t.pos());
+        if (st == null) {
+            infectTile(t, 0.35f, false);
+            st = floorStates.get(t.pos());
+        }
+        if (st != null) {
+            st.puppeteerProgress += dtSec * 0.45f; // Accelerates capture on contact!
+            if (st.puppeteerProgress >= 1f) {
+                st.puppeteerProgress = 0f;
+                captureBuilding(b);
             }
         }
     }
@@ -663,6 +805,14 @@ public class SpreadSystem {
             if (sq.life <= 0f) glitchSquares.remove(i);
         }
 
+        for (int i = eyeTrailSquares.size - 1; i >= 0; i--) {
+            EyeTrailSquare tr = eyeTrailSquares.get(i);
+            tr.life -= dtSec;
+            tr.wx += tr.vx * dtSec;
+            tr.wy += tr.vy * dtSec;
+            if (tr.life <= 0f) eyeTrailSquares.remove(i);
+        }
+
         if (mainTrees.isEmpty()) {
             eyeExists = false;
             eyeLookCharge = 0f;
@@ -671,7 +821,7 @@ public class SpreadSystem {
             return;
         }
 
-        if (!eyeExists && eyeHideGlitchTimer <= 0f) {
+        if (!eyeExists && eyeHideGlitchTimer <= 0f && eyeDisappearTimer <= 0f) {
             eyeSpawnTimer -= dtSec;
             if (eyeSpawnTimer <= 0f) {
                 SpreadMainTreeBuild m = mainTrees.random();
@@ -679,10 +829,12 @@ public class SpreadSystem {
                     eyeExists = true;
                     eyeWorldX = m.x + Mathf.range(140f);
                     eyeWorldY = m.y + Mathf.range(140f);
+                    eyeAppearTimer = 0f;    // Starts 1.5s appear animation
+                    eyeDisappearTimer = 0f;
                     eyeLifetime = 30f;
                     eyeLookCharge = 0f;
                     eyeHiddenUnderSquares = false;
-                    eyeSpawnTimer = Mathf.random(50f, 75f); // Rare spawn rate!
+                    eyeSpawnTimer = Mathf.random(50f, 75f);
                 }
             }
         }
@@ -696,15 +848,36 @@ public class SpreadSystem {
             return;
         }
 
+        // Smooth fade-out if 30s lifetime expired without looking
+        if (eyeDisappearTimer > 0f) {
+            eyeDisappearTimer -= dtSec;
+            if (eyeTrailSquares.size < 24 && Mathf.chance(0.45f)) spawnEyeTrailSquare();
+            if (eyeDisappearTimer <= 0f) {
+                eyeExists = false;
+            }
+            return;
+        }
+
         if (!eyeExists) {
             audioDuckMult = 1f;
             stopEyeChargeSound();
             return;
         }
 
+        // Spawn trailing square particles around the Eye in the world!
+        if (eyeTrailSquares.size < 26 && Mathf.chance(0.4f)) {
+            spawnEyeTrailSquare();
+        }
+
+        // 1.5s appear animation: neither 30s lifetime nor 4s charge counts down until appear finishes!
+        if (eyeAppearTimer < 1.5f) {
+            eyeAppearTimer += dtSec;
+            return;
+        }
+
         eyeLifetime -= dtSec;
         if (eyeLifetime <= 0f) {
-            eyeExists = false;
+            eyeDisappearTimer = 1.2f;
             eyeLookCharge = 0f;
             audioDuckMult = 1f;
             stopEyeChargeSound();
@@ -749,10 +922,35 @@ public class SpreadSystem {
                 }
             }
         } else {
-            // Panning away resets 4s timer; Eye stays waiting in the world up to 30s!
             eyeLookCharge = 0f;
             audioDuckMult = 1f;
             stopEyeChargeSound();
+        }
+    }
+
+    private static void spawnEyeTrailSquare() {
+        EyeTrailSquare tr = new EyeTrailSquare();
+        tr.wx = eyeWorldX + Mathf.range(18f);
+        tr.wy = eyeWorldY + Mathf.range(18f);
+        tr.vx = Mathf.range(14f);
+        tr.vy = Mathf.range(14f);
+        tr.sizeWorld = Mathf.random(4f, 12f);
+        tr.maxLife = Mathf.random(0.45f, 1.0f);
+        tr.life = tr.maxLife;
+        tr.darkRed = Mathf.chance(0.35f);
+        eyeTrailSquares.add(tr);
+    }
+
+    private static void drawEyeTrailsInWorld() {
+        if (eyeTrailSquares.isEmpty()) return;
+        TextureRegion whiteSq = Core.atlas.white();
+        Draw.z(Layer.flyingUnit + 1.5f);
+        for (int i = 0; i < eyeTrailSquares.size; i++) {
+            EyeTrailSquare tr = eyeTrailSquares.get(i);
+            float a = Mathf.clamp(tr.life / tr.maxLife, 0f, 1f) * 0.85f;
+            float sz = tr.sizeWorld * (0.4f + 0.6f * (tr.life / tr.maxLife));
+            Draw.color(tr.darkRed ? 0.30f : 0.02f, 0.01f, 0.01f, a);
+            Draw.rect(whiteSq, tr.wx, tr.wy, sz, sz);
         }
     }
 
@@ -778,7 +976,6 @@ public class SpreadSystem {
         TextureRegion whiteSq = Core.atlas.white();
         float minDim = Math.min(screenW, screenH);
 
-        // 1. Screen-space glitch squares
         for (int i = 0; i < glitchSquares.size; i++) {
             GlitchSquare sq = glitchSquares.get(i);
             float side = sq.sizeFrac * minDim;
@@ -786,7 +983,6 @@ public class SpreadSystem {
             Draw.rect(whiteSq, sq.nx * screenW, sq.ny * screenH, side, side);
         }
 
-        // 2. Eye drawn AT ITS WORLD POSITION (not screen center!), with shaking pupil!
         if (eyeExists && !eyeHiddenUnderSquares) {
             Rect screen = Core.camera.bounds(Tmp.r1);
             if (!screen.contains(eyeWorldX, eyeWorldY)) return;
@@ -795,22 +991,30 @@ public class SpreadSystem {
             float ex = Tmp.v1.x;
             float ey = Tmp.v1.y;
 
-            float eyeSize = minDim * 0.22f;
-            float bgSize = eyeSize * 1.12f;
+            float visAlpha = 1f;
+            if (eyeAppearTimer < 1.5f) visAlpha = Mathf.clamp(eyeAppearTimer / 1.5f, 0f, 1f);
+            else if (eyeDisappearTimer > 0f) visAlpha = Mathf.clamp(eyeDisappearTimer / 1.2f, 0f, 1f);
+
+            float eyeSize = minDim * 0.22f * Mathf.lerp(0.55f, 1f, visAlpha);
             int frameIdx = Mathf.floor(Time.time / 5f) % 2;
 
-            Draw.color(0f, 0f, 0f, 0.95f);
-            Draw.rect(whiteSq, ex, ey, bgSize, bgSize);
+            // Trailing dark square cluster right behind Eye (no single solid block!)
+            for (int t = 0; t < 4; t++) {
+                float offX = Mathf.sin(Time.time * 0.2f + t * 1.7f) * eyeSize * 0.14f;
+                float offY = Mathf.cos(Time.time * 0.22f + t * 2.1f) * eyeSize * 0.14f;
+                float tSide = eyeSize * (0.55f - t * 0.08f);
+                Draw.color(t == 3 ? 0.22f : 0f, 0f, 0f, 0.8f * visAlpha);
+                Draw.rect(whiteSq, ex + offX, ey + offY, tSide, tSide);
+            }
 
             TextureRegion fReg = eyeFrame[frameIdx] != null && eyeFrame[frameIdx].found() ? eyeFrame[frameIdx] : eyeFrame[0];
             TextureRegion pReg = eyePupil[frameIdx] != null && eyePupil[frameIdx].found() ? eyePupil[frameIdx] : eyePupil[0];
 
-            Draw.color(Color.white);
+            Draw.color(1f, 1f, 1f, visAlpha);
             if (fReg != null && fReg.found()) {
                 Draw.rect(fReg, ex, ey, eyeSize, eyeSize);
             }
             if (pReg != null && pReg.found()) {
-                // Shaking pupil (not frozen in the middle!) while keeping white inner pupil centered
                 float pShakeX = Mathf.range(eyeSize * 0.06f);
                 float pShakeY = Mathf.range(eyeSize * 0.05f);
                 float pupilSize = eyeSize * 0.74f;
@@ -878,12 +1082,13 @@ public class SpreadSystem {
             if (edge != null) waveOrigin = edge;
         }
 
+        // 45s Sculk grace period so death-spread roots persist long enough for a tree to form!
         for (int dx = -radius; dx <= radius; dx++) {
             for (int dy = -radius; dy <= radius; dy++) {
                 if (dx * dx + dy * dy > radius * radius) continue;
                 Tile t = Vars.world.tile(waveOrigin.x + dx, waveOrigin.y + dy);
                 if (t != null && canSpreadHere(t)) {
-                    infectTile(t, 0.25f, dx == 0 && dy == 0);
+                    infectTileWithGrace(t, 0.25f, dx == 0 && dy == 0, 45f);
                 }
             }
         }
@@ -984,8 +1189,6 @@ public class SpreadSystem {
         else if (host.hitSize < 24f) base = 5;
         else if (host.hitSize < 32f) base = 8;
         else base = 10;
-
-        // Avoid CC stacking on tangled units (~3 max)
         return isUnitTangled(host) ? Math.min(base, 3) : base;
     }
 
@@ -1025,7 +1228,7 @@ public class SpreadSystem {
 
             float drainDps = st.host.maxHealth * 0.015f + 4f;
             st.host.damage(drainDps * dt);
-            applyUnitCorruption(st.host, 0.5f * dt); // Balanced 0.5 stages/sec
+            applyUnitCorruption(st.host, 0.5f * dt);
 
             if (st.lifeRemaining <= 0f) {
                 seedlerLatches.remove(seedler.id);
@@ -1051,7 +1254,6 @@ public class SpreadSystem {
         }
     }
 
-    // Root Tangle (Option B): 0.4s telegraph -> 12-20s pin, 0 pin dmg, facing lock, 40% fire rate, spreads once R=3 max 2 extras!
     private static void startTangleTelegraph(Unit target, Tile tile, boolean canSpread) {
         if (target == null || tile == null || isUnitTangled(target) || tangleTelegraphs.containsKey(target.id)) return;
         FloorState st = floorStates.get(tile.pos());
@@ -1077,14 +1279,13 @@ public class SpreadSystem {
         TangleState ts = new TangleState();
         ts.unit = u;
         ts.tilePos = tile.pos();
-        ts.timeRemaining = Math.min(20f, 12f + matureNeighbors * 1.1f); // 12s base, up to 20s on dense patches
+        ts.timeRemaining = Math.min(20f, 12f + matureNeighbors * 1.1f);
         ts.lockedRot = u.rotation;
         ts.spreadDone = !allowSpread;
         tangledUnits.put(u.id, ts);
         u.apply(ModStatuses.spreadRootTrap, ts.timeRemaining * 60f);
 
         if (allowSpread && !Vars.net.client()) {
-            // Spreads once per tangle to up to 2 extra units within R=3 tiles (24f)!
             int[] added = {0};
             Units.nearbyEnemies(SPREAD_TEAM, u.x, u.y, 24f, other -> {
                 if (added[0] >= 2) return;
@@ -1128,7 +1329,6 @@ public class SpreadSystem {
                     continue;
                 }
 
-                // Lock movement & facing (aims within arc, 40% fire rate via ModStatuses.spreadRootTrap)
                 u.vel.setZero();
                 u.rotation = Angles.moveToward(u.rotation, ts.lockedRot, 999f);
 
@@ -1138,7 +1338,6 @@ public class SpreadSystem {
                     || u.hasEffect(StatusEffects.melting);
 
                 if (firePresent) {
-                    // Fire breaks tangle early & leaves root exposed/damaged!
                     ts.timeRemaining -= dtSec * 4.5f;
                     if (t != null) damageFloor(t.pos(), 35f * dtSec);
                 } else {
@@ -1149,7 +1348,7 @@ public class SpreadSystem {
                     u.unapply(ModStatuses.spreadRootTrap);
                     if (t != null) {
                         FloorState fs = floorStates.get(t.pos());
-                        if (fs != null) fs.exposedTimer = 4.5f; // Exposed weak point for 4.5s!
+                        if (fs != null) fs.exposedTimer = 4.5f;
                     }
                     removeKeys.add(entry.key);
                 }
@@ -1193,6 +1392,7 @@ public class SpreadSystem {
             st.infected = false;
             st.ageSec = 0f;
             st.corruption = 0f;
+            st.graceTimer = 0f;
             st.cooldown = 30f;
             infectedCount = Math.max(0, infectedCount - 1);
             if (tile != null && !Vars.net.client()) {
@@ -1230,7 +1430,7 @@ public class SpreadSystem {
         return best;
     }
 
-    private static boolean isWithinAnyTreeSpreadRadius(Tile tile) {
+    private static boolean isWithinAnySpreadAnchorRadius(Tile tile) {
         float wx = tile.worldx();
         float wy = tile.worldy();
         for (int i = 0; i < normalTrees.size; i++) {
@@ -1240,6 +1440,13 @@ public class SpreadSystem {
         for (int i = 0; i < mainTrees.size; i++) {
             SpreadMainTreeBuild m = mainTrees.get(i);
             if (m != null && m.isValid() && Mathf.within(wx, wy, m.x, m.y, m.getSpreadRadiusWorld())) return true;
+        }
+        for (IntMap.Entry<PuppetState> entry : puppetBuildings.entries()) {
+            Building b = entry.value.build;
+            if (b != null && b.isValid()) {
+                float r = b.block.size == 1 ? 2.2f * 8f : (b.block.size * 0.5f + 2.5f) * 8f;
+                if (Mathf.within(wx, wy, b.x, b.y, r)) return true;
+            }
         }
         return false;
     }
@@ -1263,6 +1470,10 @@ public class SpreadSystem {
     }
 
     public static boolean infectTile(Tile tile, float initialCorruption, boolean playSound) {
+        return infectTileWithGrace(tile, initialCorruption, playSound, 0f);
+    }
+
+    public static boolean infectTileWithGrace(Tile tile, float initialCorruption, boolean playSound, float graceSec) {
         if (tile == null || tile.floor() == null || !tile.floor().placeableOn || tile.isDeep()) return false;
         if (infectedCount >= MAX_INFECTED_FLOORS) return false;
 
@@ -1284,6 +1495,7 @@ public class SpreadSystem {
             st.hp = 100f;
             st.healTimer = 0f;
             st.exposedTimer = 0f;
+            st.graceTimer = graceSec;
             st.ageSec = 0f;
             st.corruption = Mathf.clamp(initialCorruption, 0.05f, 1f);
             st.oldOverlay = tile.overlay() == ModBlocks.spreadFloor ? Blocks.air : tile.overlay();
@@ -1292,6 +1504,7 @@ public class SpreadSystem {
             if (playSound) playSpawnFeedback(tile, false);
         } else {
             st.healTimer = 0f;
+            st.graceTimer = Math.max(st.graceTimer, graceSec);
             st.corruption = Math.max(st.corruption, initialCorruption);
         }
         return newlyInfected;
@@ -1318,6 +1531,7 @@ public class SpreadSystem {
                     st.infected = false;
                     st.ageSec = 0f;
                     st.corruption = 0f;
+                    st.graceTimer = 0f;
                     infectedCount = Math.max(0, infectedCount - 1);
                     if (st.oldOverlay != null && st.oldOverlay != Blocks.air) {
                         tile.setOverlay(st.oldOverlay);
@@ -1361,16 +1575,16 @@ public class SpreadSystem {
             }
 
             if (st.exposedTimer > 0f) st.exposedTimer -= elapsedSec;
+            if (st.graceTimer > 0f) st.graceTimer -= elapsedSec;
 
-            // Fire on root tile directly damages root HP (3x fire weakness)!
             if (Fires.has(tile.x, tile.y)) {
                 damageFloor(pos, 32f * elapsedSec);
                 if (!st.infected) continue;
             }
 
             st.ageSec = Math.min(60f, st.ageSec + elapsedSec);
-            boolean nearTree = hasLivingTreeNear(tile);
-            if (nearTree) {
+            boolean anchored = hasLivingAnchorNear(tile) || st.graceTimer > 0f;
+            if (anchored) {
                 st.healTimer = 0f;
                 st.corruption = Math.min(1f, st.corruption + elapsedSec * 0.35f);
             } else {
@@ -1397,33 +1611,41 @@ public class SpreadSystem {
                 }
             }
 
-            // Per-tree spread radius: only creeps outward if within a living tree's spread radius!
-            if (!Vars.net.client() && st.ageSec >= 2.5f && isWithinAnyTreeSpreadRadius(tile) && Mathf.chance(0.06f)) {
+            if (!Vars.net.client() && st.ageSec >= 2.5f && isWithinAnySpreadAnchorRadius(tile) && Mathf.chance(0.06f)) {
                 int dir = Mathf.random(7);
                 Tile next = Vars.world.tile(tile.x + dirX[dir], tile.y + dirY[dir]);
-                if (next != null && !isInfectedFloor(next) && canSpreadHere(next) && isWithinAnyTreeSpreadRadius(next)) {
+                if (next != null && !isInfectedFloor(next) && canSpreadHere(next) && isWithinAnySpreadAnchorRadius(next)) {
                     infectTile(next, 0.08f, false);
                 }
             }
 
-            // Fast Puppeteer Option B (~4-5s hijack on factories & turrets immediately; walls at 60s maturity).
+            // Instant Hijack Chance (18% walls, 10% turrets/factories) + 4-5s Puppeteer fallback!
             if (!Vars.net.client()) {
                 for (int i = 0; i < 4; i++) {
                     Tile n = Vars.world.tile(tile.x + dirX[i * 2 + 1], tile.y + dirY[i * 2 + 1]);
                     if (n == null || n.build == null || n.build.team == SPREAD_TEAM) continue;
-                    boolean fastTarget = n.build.block instanceof Turret || n.build instanceof UnitFactoryBuild;
-                    if (!fastTarget && st.ageSec < 60f) continue;
+                    Building targetB = n.build;
+                    boolean isWall = targetB.block instanceof Wall;
+                    boolean isFast = targetB.block instanceof Turret || targetB instanceof UnitFactoryBuild;
+                    if (!isWall && !isFast && st.ageSec < 60f) continue;
 
-                    st.puppeteerProgress += elapsedSec * (fastTarget ? 0.23f : 0.08f);
+                    if (st.puppeteerProgress <= 0.001f) {
+                        float instantChance = isWall ? 0.18f : (isFast ? 0.10f : 0f);
+                        if (instantChance > 0f && Mathf.chance(instantChance)) {
+                            captureBuilding(targetB);
+                            break;
+                        }
+                    }
+
+                    st.puppeteerProgress += elapsedSec * (isFast ? 0.23f : 0.12f);
                     if (st.puppeteerProgress >= 1f) {
                         st.puppeteerProgress = 0f;
-                        captureBuilding(n.build);
+                        captureBuilding(targetB);
                     }
                     break;
                 }
             }
 
-            // Mature 60s roots: 50% chance for Tier 1 Turret or Seed Pod egg!
             if (!Vars.net.client() && st.ageSec >= 60f && tile.block() == Blocks.air && Mathf.chance(0.015f)) {
                 if (turrets.size < MAX_TURRETS && Mathf.chance(0.5f) && isTurretSpaceClear(tile, 3)) {
                     tile.setBlock(ModBlocks.spreadTurret1, SPREAD_TEAM);
@@ -1448,6 +1670,7 @@ public class SpreadSystem {
 
         PuppetState ps = new PuppetState();
         ps.build = b;
+        // 1x1 = 0% mini turret; 2x2+ = 28% chance for mini spread-turret1-1/2/3 edge turret
         if (b.block.size >= 2 && Mathf.chance(0.28f)) {
             ps.hasMiniTurret = true;
             ps.miniTopIndex = Mathf.random(2);
@@ -1457,17 +1680,6 @@ public class SpreadSystem {
             ps.miniOffY = side == 2 ? edge : (side == 3 ? -edge : Mathf.range(edge * 0.5f));
         }
         puppetBuildings.put(b.id, ps);
-    }
-
-    private static boolean hasRootsNearBuilding(Building b) {
-        int r = (b.block.size / 2) + 2;
-        for (int dx = -r; dx <= r; dx++) {
-            for (int dy = -r; dy <= r; dy++) {
-                Tile t = Vars.world.tile(b.tileX() + dx, b.tileY() + dy);
-                if (isInfectedFloor(t)) return true;
-            }
-        }
-        return false;
     }
 
     private static void updatePuppeteeredBuildings(float elapsedSec) {
@@ -1482,19 +1694,34 @@ public class SpreadSystem {
                 continue;
             }
 
+            // No decay on captured buildings! They stay alive & grow roots as permanent anchors.
             b.applySlowdown(0f, 20f);
 
-            // Take damage if no Nosoi roots remain near the stolen building!
-            if (!hasRootsNearBuilding(b)) {
-                b.damage(34f * elapsedSec);
+            // Infected buildings grow roots around themselves (1x1 = 2 tiles; 2x2+ = bigger + can sprout Seed Pods/Turrets)
+            if (!Vars.net.client()) {
+                ps.rootGrowTimer += elapsedSec;
+                if (ps.rootGrowTimer >= 1.5f) {
+                    ps.rootGrowTimer = 0f;
+                    int r = b.block.size == 1 ? 2 : (b.block.size / 2 + 2);
+                    Tile dest = Vars.world.tile(b.tileX() + Mathf.random(-r, r), b.tileY() + Mathf.random(-r, r));
+                    if (dest != null && !isInfectedFloor(dest) && canSpreadHere(dest)) {
+                        infectTile(dest, 0.25f, false);
+                    }
+                }
             }
 
-            if (!Vars.net.client() && b instanceof UnitFactoryBuild) {
+            // Ground Factory uses its OWN production cycle and spawns OUTSIDE its solid walls!
+            if (!Vars.net.client() && b instanceof UnitFactoryBuild ufb) {
+                UnitFactory uf = (UnitFactory) ufb.block;
+                float prodSeconds = (ufb.currentPlan >= 0 && ufb.currentPlan < uf.plans.size)
+                    ? Math.max(4f, uf.plans.get(ufb.currentPlan).time / 60f)
+                    : 12f;
+
                 ps.factorySpawnTimer += elapsedSec;
-                if (ps.factorySpawnTimer >= 8f) {
+                if (ps.factorySpawnTimer >= prodSeconds) {
                     ps.factorySpawnTimer = 0f;
                     if (countLivingDaggers() < getMaxDaggerCap()) {
-                        spawnInfectedDaggerAt(b.x + Mathf.range(10f), b.y + Mathf.range(10f));
+                        spawnOutsideBuilding(b);
                     }
                 }
             }
@@ -1516,6 +1743,20 @@ public class SpreadSystem {
 
         for (int i = 0; i < removeKeys.size; i++) {
             puppetBuildings.remove(removeKeys.get(i));
+        }
+    }
+
+    private static void spawnOutsideBuilding(Building b) {
+        float outDist = (b.block.size * 4f) + 7f;
+        for (int tries = 0; tries < 8; tries++) {
+            float ang = tries * 45f;
+            float sx = b.x + Angles.trnsx(ang, outDist);
+            float sy = b.y + Angles.trnsy(ang, outDist);
+            Tile st = Vars.world.tileWorld(sx, sy);
+            if (st != null && !st.solid() && !st.isDeep()) {
+                spawnInfectedDaggerAt(sx, sy);
+                return;
+            }
         }
     }
 
@@ -1625,11 +1866,10 @@ public class SpreadSystem {
             if (u.isGrounded()) {
                 Tile t = Vars.world.tileWorld(u.x, u.y);
                 if (isMatureRootTile(t)) {
-                    // Mature root triggers Root Tangle telegraph (0 pin dmg; swarm deals dmg) + 0.45/s corruption!
                     startTangleTelegraph(u, t, true);
                     applyUnitCorruption(u, 0.45f * elapsedSec);
                 } else if (isInfectedFloor(t)) {
-                    u.damage(35f * elapsedSec);
+                    u.damage(45f * elapsedSec);
                 }
             }
 
@@ -1652,7 +1892,7 @@ public class SpreadSystem {
         }
     }
 
-    private static boolean hasLivingTreeNear(Tile tile) {
+    private static boolean hasLivingAnchorNear(Tile tile) {
         float wx = tile.worldx();
         float wy = tile.worldy();
         for (int i = 0; i < normalTrees.size; i++) {
@@ -1662,6 +1902,13 @@ public class SpreadSystem {
         for (int i = 0; i < mainTrees.size; i++) {
             SpreadMainTreeBuild m = mainTrees.get(i);
             if (m != null && m.isValid() && Mathf.within(wx, wy, m.x, m.y, 10.0f * 8f)) return true;
+        }
+        for (IntMap.Entry<PuppetState> entry : puppetBuildings.entries()) {
+            Building b = entry.value.build;
+            if (b != null && b.isValid()) {
+                float r = b.block.size == 1 ? 2.6f * 8f : (b.block.size * 0.5f + 3f) * 8f;
+                if (Mathf.within(wx, wy, b.x, b.y, r)) return true;
+            }
         }
         return false;
     }

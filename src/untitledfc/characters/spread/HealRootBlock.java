@@ -1,13 +1,11 @@
 package untitledfc.characters.spread;
 
 import arc.Core;
-import arc.graphics.Color;
 import arc.graphics.g2d.Draw;
 import arc.graphics.g2d.TextureRegion;
 import arc.math.Mathf;
 import arc.struct.EnumSet;
 import arc.util.Time;
-import mindustry.Vars;
 import mindustry.content.StatusEffects;
 import mindustry.entities.Fires;
 import mindustry.entities.TargetPriority;
@@ -16,7 +14,6 @@ import mindustry.entities.bullet.FireBulletType;
 import mindustry.gen.Building;
 import mindustry.gen.Bullet;
 import mindustry.gen.Sounds;
-import mindustry.gen.Unit;
 import mindustry.graphics.Layer;
 import mindustry.type.Category;
 import mindustry.world.Block;
@@ -24,7 +21,7 @@ import mindustry.world.meta.BlockFlag;
 import mindustry.world.meta.BuildVisibility;
 
 public class HealRootBlock extends Block {
-    public float healRadius = 7.5f * 8f; // 7.5 tiles
+    public float healRadius = 7.5f * 8f;
     public float fireDamageMultiplier = 3f;
 
     public final TextureRegion[] rootVariants = new TextureRegion[2];
@@ -77,8 +74,9 @@ public class HealRootBlock extends Block {
     public class HealRootBuild extends Building {
         private int rotIndex = 0;
         private int variantIdx = 0;
+        private float randomScale = 1f;
         private float independentBeatTimer = 0f;
-        private float beatPeriod = 1.9f; // Own rhythm (not synced to Main Tree!)
+        private float beatPeriod = 1.9f;
         private float pulseAlpha = 0f;
 
         @Override
@@ -86,6 +84,7 @@ public class HealRootBlock extends Block {
             super.created();
             rotIndex = Mathf.random(3);
             variantIdx = Mathf.random(1);
+            randomScale = Mathf.random(0.75f, 1.00f); // Max 100% actual 48x48 size
             beatPeriod = Mathf.random(1.75f, 2.25f);
             independentBeatTimer = Mathf.random(beatPeriod);
         }
@@ -123,7 +122,6 @@ public class HealRootBlock extends Block {
                 pulseAlpha = Math.max(0f, pulseAlpha - (delta() / 60f) * 1.1f);
             }
 
-            // Cannot spread anything — heals nearby Nosoi buildings/units on its own heartbeat!
             independentBeatTimer += delta() / 60f;
             if (independentBeatTimer >= beatPeriod) {
                 independentBeatTimer -= beatPeriod;
@@ -154,10 +152,8 @@ public class HealRootBlock extends Block {
 
         @Override
         public void draw() {
-            // Pure white PNGs tinted BLACK normally -> crimson RED on independent healing heartbeat!
             float rot = rotIndex * 90f;
-            float beatScale = 1f + pulseAlpha * 0.16f;
-            float sz = 12f * beatScale;
+            float beatScale = randomScale * (1f + pulseAlpha * 0.14f);
 
             float r = Mathf.lerp(0.05f, 0.85f, pulseAlpha);
             float g = Mathf.lerp(0.05f, 0.08f, pulseAlpha);
@@ -167,13 +163,16 @@ public class HealRootBlock extends Block {
             Draw.z(Layer.blockOver + 0.15f);
             if (rootReg.found()) {
                 Draw.color(r, g, b, 1f);
-                Draw.rect(rootReg, x, y, sz, sz, rot);
+                Draw.rect(rootReg, x, y,
+                    rootReg.width * rootReg.scl() * beatScale,
+                    rootReg.height * rootReg.scl() * beatScale, rot);
             }
             if (coreRegion.found()) {
                 Draw.z(Layer.blockOver + 0.2f);
-                float cr = Mathf.lerp(0.04f, 1.0f, pulseAlpha);
-                Draw.color(cr, g, b, 1f);
-                Draw.rect(coreRegion, x, y, sz, sz, rot); // Exact same rotIndex * 90f so bumps stay synced!
+                Draw.color(Mathf.lerp(0.04f, 1.0f, pulseAlpha), g, b, 1f);
+                Draw.rect(coreRegion, x, y,
+                    coreRegion.width * coreRegion.scl() * beatScale,
+                    coreRegion.height * coreRegion.scl() * beatScale, rot);
             }
             Draw.reset();
         }

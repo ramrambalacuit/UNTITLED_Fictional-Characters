@@ -7,6 +7,7 @@ import arc.graphics.g2d.TextureRegion;
 import arc.math.Mathf;
 import arc.struct.IntFloatMap;
 import arc.util.Time;
+import mindustry.Vars;
 import mindustry.content.StatusEffects;
 import mindustry.gen.Sounds;
 import mindustry.gen.Unit;
@@ -25,14 +26,15 @@ public class SeedlerAirUnitType extends UnitType {
         hidden = true;
         flying = true;
         lowAltitude = true;
+        engineSize = 0f; // Removes glowing thruster flame completely
         constructor = UnitEntity::create;
         aiController = AirSeedlerAI::new;
 
         health = 70f;
         armor = 0f;
         speed = 1.12f;
-        accel = 0.032f; // Starts slow, smoothly catches up speed
-        drag = 0.025f;  // Smooth balloon glide
+        accel = 0.032f;
+        drag = 0.025f;
         hitSize = 9f;
         range = 16f;
         rotateSpeed = 4.5f;
@@ -71,19 +73,17 @@ public class SeedlerAirUnitType extends UnitType {
     public void update(Unit unit) {
         super.update(unit);
 
-        // Slow grow on hatch up to 48x48px!
         float grow = hatchGrow.get(unit.id, 0.15f);
         if (grow < 1f) {
             grow = Math.min(1f, grow + Time.delta / 75f);
             hatchGrow.put(unit.id, grow);
         }
 
-        // Seed Pod smoke trail while gliding!
-        if (unit.moving() && Mathf.chanceDelta(0.45)) {
+        // Trail ONLY when actually moving!
+        if (unit.vel.len() > 0.08f && Mathf.chanceDelta(0.45)) {
             SpreadSystem.spawnBalloonTrail(unit);
         }
 
-        // 3x Fire weakness
         if (unit.hasEffect(StatusEffects.burning) || unit.hasEffect(StatusEffects.melting)) {
             unit.damageContinuousPierce(Time.delta * 1.15f);
         }
@@ -96,9 +96,8 @@ public class SeedlerAirUnitType extends UnitType {
         super.killed(unit);
         hatchGrow.remove(unit.id, 0f);
         SpreadSystem.onAirSeedlerDestroyed(unit);
-        if (!mindustry.Vars.headless) {
-            SpreadTreeBlock.spreadGrowEffect.at(unit.x, unit.y);
-            Sounds.plantBreak.at(unit.x, unit.y, 1.15f, 0.5f);
+        if (!Vars.headless) {
+            Sounds.plantBreak.at(unit.x, unit.y, 1.0f, 0.55f);
         }
     }
 
@@ -110,17 +109,15 @@ public class SeedlerAirUnitType extends UnitType {
 
         float grow = hatchGrow.get(unit.id, 1f);
         float diveProg = SpreadSystem.getAirDiveProgress(unit);
+        float rndScl = Mathf.randomSeed(unit.id + 5, 0.75f, 1.00f); // Max 100% actual 48x48 size
 
-        // Alive idle bob + puff/deflate breathing!
         float bobY = (1f - diveProg) * Mathf.sin(Time.time + unit.id * 9f, 22f, 2.2f);
-        float puff = SpreadSystem.breatheScale(unit.id * 11f, 32f, 0.07f);
-        float diveScl = Mathf.lerp(1f, 0.48f, diveProg); // Shrinks downward during suicide dive!
-
-        // 4-way facing rotation
+        float puff = SpreadSystem.breatheScale(unit.id * 11f, 32f, 0.06f);
+        float diveScl = Mathf.lerp(1f, 0.48f, diveProg);
         float snapRot = Math.round(unit.rotation / 90f) * 90f - 90f;
 
-        float w = chosen.width * chosen.scl() * grow * puff * diveScl;
-        float h = chosen.height * chosen.scl() * grow * puff * diveScl;
+        float w = chosen.width * chosen.scl() * rndScl * grow * puff * diveScl;
+        float h = chosen.height * chosen.scl() * rndScl * grow * puff * diveScl;
 
         Draw.z(Layer.flyingUnit);
         Draw.color(Color.white);

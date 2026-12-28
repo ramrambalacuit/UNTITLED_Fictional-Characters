@@ -23,13 +23,12 @@ import mindustry.gen.Unit;
 import mindustry.graphics.Layer;
 import mindustry.type.Category;
 import mindustry.world.Block;
-import mindustry.world.Tile;
 import mindustry.world.meta.BlockFlag;
 import mindustry.world.meta.BuildVisibility;
 import untitledfc.content.ModStatuses;
 
 public class TrapRootBlock extends Block {
-    public float grabRange = 38f;     // ~4.75 tiles ambush reach
+    public float grabRange = 38f;
     public float dragSpeed = 1.45f;
     public float fireDamageMultiplier = 3f;
 
@@ -40,7 +39,7 @@ public class TrapRootBlock extends Block {
         localizedName = "[#6b0b0b]Trap Root[]";
         size = 1;
         health = 700;
-        solid = false;       // Units can get dragged onto it while still able to shoot it!
+        solid = false;
         underBullets = false;
         destructible = true;
         update = true;
@@ -90,7 +89,11 @@ public class TrapRootBlock extends Block {
     public class TrapRootBuild extends Building {
         private int rotIndex = 0;
         private int variantIdx = 0;
+        private float randomScale = 1f;
         private float interiorCheckTimer = 0f;
+        private float revealTimer = 0f;
+        private float shrinkProgress = 1f;
+        private boolean shrinkingOut = false;
         private Unit caughtUnit = null;
         private boolean fullySwallowed = false;
 
@@ -99,6 +102,7 @@ public class TrapRootBlock extends Block {
             super.created();
             rotIndex = Mathf.random(3);
             variantIdx = Mathf.random(1);
+            randomScale = Mathf.random(0.75f, 1.00f); // Max 100% actual 48x48 size
         }
 
         @Override
@@ -121,44 +125,63 @@ public class TrapRootBlock extends Block {
         }
 
         @Override
+        public void damage(float amount) {
+            super.damage(amount);
+            revealTimer = 5f; // Taking damage reveals hidden Trap Root!
+        }
+
+        @Override
         public void updateTile() {
             SpreadSystem.ensureSpreadTeam(this);
+
+            if (revealTimer > 0f) {
+                revealTimer -= delta() / 60f;
+            }
 
             if (Fires.has(tile.x, tile.y)) {
                 damage(Time.delta * 2.2f * fireDamageMultiplier);
             }
 
-            // Self-destructs if swallowed deep inside the hive (near living trees)!
+            // Shrinks itself & moves forward if forest swallows it!
+            if (shrinkingOut) {
+                shrinkProgress -= (delta() / 60f);
+                if (shrinkProgress <= 0f) {
+                    if (!Vars.net.client()) {
+                        SpreadSystem.relocateTrapForward(x, y);
+                    }
+                    kill();
+                }
+                return;
+            }
+
             interiorCheckTimer += delta();
             if (interiorCheckTimer >= 90f) {
                 interiorCheckTimer = 0f;
-                if (SpreadSystem.isInsideHiveInterior(x, y)) {
-                    kill();
+                if (caughtUnit == null && SpreadSystem.isInsideHiveInterior(x, y)) {
+                    shrinkingOut = true;
                     return;
                 }
             }
 
-            // Release dead/invalid catch
             if (caughtUnit != null && (!caughtUnit.isAdded() || caughtUnit.dead)) {
                 SpreadSystem.releaseTrapCatch(caughtUnit);
                 caughtUnit = null;
                 fullySwallowed = false;
             }
 
-            // Find 1 unsuspecting grounded enemy if idle (1 trap = 1 unit)
             if (caughtUnit == null) {
                 Unit target = Units.closestEnemy(team, x, y, grabRange,
                     u -> u.isGrounded() && !SpreadSystem.isCaughtByTrap(u));
                 if (target != null) {
                     caughtUnit = target;
                     fullySwallowed = false;
+                    revealTimer = 4f; // Boom! Becomes fully visible!
                     SpreadSystem.registerTrapCatch(target, this);
-                    SpreadSystem.pingTrapCatch(x, y, target); // Fishing-rod ping!
+                    SpreadSystem.pingTrapCatch(x, y, target);
                 }
                 return;
             }
 
-            // Tier 3-5: too heavy to swallow -> only heavily slowed while breaking free!
             if (caughtUnit.hitSize >= 14f) {
                 caughtUnit.apply(ModStatuses.spreadCorruption, 40f);
                 caughtUnit.vel.scl(0.55f);
@@ -169,7 +192,6 @@ public class TrapRootBlock extends Block {
                 return;
             }
 
-            // Tier 1-2: drag toward Trap Root (unit can shoot trap while being dragged!)
             if (!fullySwallowed) {
                 Tmp.v1.set(x - caughtUnit.x, y - caughtUnit.y);
                 float dst = Tmp.v1.len();
@@ -182,7 +204,6 @@ public class TrapRootBlock extends Block {
                     caughtUnit.vel.scl(0.25f);
                 }
             } else {
-                // Fully trapped in center: cannot move OR shoot!
                 caughtUnit.set(x, y);
                 caughtUnit.vel.setZero();
                 caughtUnit.apply(ModStatuses.spreadRootTrap, 20f);
@@ -212,19 +233,22 @@ public class TrapRootBlock extends Block {
         @Override
         public void draw() {
             TextureRegion chosen = variants[variantIdx].found() ? variants[variantIdx] : region;
-            float breathe = SpreadSystem.breatheScale(id * 7f, 40f, 0.05f);
+            float breathe = SpreadSystem.breatheScale(id * 7f, 40f, 0.04f) * randomScale * Math.max(0f, shrinkProgress);
+            float alpha = (caughtUnit != null || revealTimer > 0f) ? 1.0f : 0.16f; // Hidden faint transparency until triggered/damaged!
 
             Draw.z(Layer.floor + 0.75f);
             if (chosen.found()) {
-                Draw.color(variants[variantIdx].found() ? Color.white : Color.valueOf("541919"));
-                Draw.rect(chosen, x, y, 12f * breathe, 12f * breathe, rotIndex * 90f);
+                float w = (variants[variantIdx].found() ? chosen.width * chosen.scl() : 12f) * breathe;
+                float h = (variants[variantIdx].found() ? chosen.height * chosen.scl() : 12f) * breathe;
+                if (variants[variantIdx].found()) Draw.color(1f, 1f, 1f, alpha);
+                else Draw.color(0.33f, 0.10f, 0.10f, alpha);
+                Draw.rect(chosen, x, y, w, h, rotIndex * 90f);
             } else {
-                Draw.color(Color.valueOf("3C2B1A"));
+                Draw.color(0.24f, 0.17f, 0.10f, alpha);
                 Lines.stroke(1.6f);
                 Lines.circle(x, y, 5f * breathe);
             }
 
-            // Lash tendrils out toward victim during drag!
             if (caughtUnit != null && caughtUnit.isAdded() && !caughtUnit.dead) {
                 Draw.z(Layer.groundUnit + 0.07f);
                 Draw.color(Color.valueOf("3C2B1A"));

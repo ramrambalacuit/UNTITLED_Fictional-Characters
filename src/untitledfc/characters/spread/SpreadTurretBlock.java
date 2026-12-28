@@ -33,9 +33,9 @@ import untitledfc.content.ModStatuses;
 public class SpreadTurretBlock extends Block {
     public float range = 15f * 8f;
     public float rotateSpeed = 4.5f;
-    public float burstDuration = 300f;    // Shoots 5 seconds
-    public float shotInterval = 30f;      // 2 spikes every 0.5s
-    public float cooldownDuration = 180f; // 3s cooldown
+    public float burstDuration = 300f;
+    public float shotInterval = 30f;
+    public float cooldownDuration = 180f;
     public float inaccuracy = 7f;
     public float fireDamageMultiplier = 3f;
 
@@ -66,7 +66,7 @@ public class SpreadTurretBlock extends Block {
         super(name);
         localizedName = "[#6b0b0b]Nosoi Thorn[]";
         size = 1;
-        health = 420;
+        health = 800;
         solid = true;
         destructible = true;
         update = true;
@@ -116,12 +116,14 @@ public class SpreadTurretBlock extends Block {
         private float recoilSpring = 0f;
         private float rootCheckTimer = 0f;
         private int topIndex = 0;
+        private float randomScale = 1f;
         private Teamc target;
 
         @Override
         public void created() {
             super.created();
             topIndex = Mathf.random(2);
+            randomScale = Mathf.random(0.75f, 1.00f); // Max 100% actual 48x48 size
         }
 
         @Override
@@ -153,21 +155,16 @@ public class SpreadTurretBlock extends Block {
                 damage(Time.delta * 2.2f * fireDamageMultiplier);
             }
 
-            // Dies fast if there are no Nosoi roots near it!
             rootCheckTimer += delta();
             if (rootCheckTimer >= 20f) {
                 rootCheckTimer = 0f;
                 if (!hasNearbyRoots()) {
                     damage(30f);
-                    if (Mathf.chance(0.4f)) {
-                        SpreadTreeBlock.spreadDecayEffect.at(x, y);
-                    }
+                    if (Mathf.chance(0.4f)) SpreadTreeBlock.spreadDecayEffect.at(x, y);
                 }
             }
 
-            if (recoilSpring > 0f) {
-                recoilSpring = Math.max(0f, recoilSpring - delta() / 10f);
-            }
+            if (recoilSpring > 0f) recoilSpring = Math.max(0f, recoilSpring - delta() / 10f);
 
             if (cooldownTimer > 0f) {
                 cooldownTimer = Math.max(0f, cooldownTimer - delta());
@@ -246,7 +243,7 @@ public class SpreadTurretBlock extends Block {
 
         @Override
         public void draw() {
-            float breathe = SpreadSystem.breatheScale(id * 5f, 48f, 0.04f);
+            float breathe = SpreadSystem.breatheScale(id * 5f, 48f, 0.04f) * randomScale;
 
             Draw.z(Layer.turret - 0.1f);
             if (baseRegion.found()) {

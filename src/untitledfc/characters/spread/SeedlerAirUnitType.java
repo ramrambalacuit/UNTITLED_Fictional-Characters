@@ -26,18 +26,19 @@ public class SeedlerAirUnitType extends UnitType {
         hidden = true;
         flying = true;
         lowAltitude = true;
-        engineSize = 0f; // Removes glowing thruster flame completely
+        omniMovement = true; // Drifts smoothly without turning around
+        rotateSpeed = 0f;
+        engineSize = 0f;
         constructor = UnitEntity::create;
         aiController = AirSeedlerAI::new;
 
         health = 70f;
         armor = 0f;
-        speed = 1.12f;
-        accel = 0.032f;
+        speed = 0.95f;
+        accel = 0.03f;
         drag = 0.025f;
         hitSize = 9f;
         range = 16f;
-        rotateSpeed = 4.5f;
         useUnitCap = false;
         drawCell = false;
         targetAir = false;
@@ -79,7 +80,6 @@ public class SeedlerAirUnitType extends UnitType {
             hatchGrow.put(unit.id, grow);
         }
 
-        // Trail ONLY when actually moving!
         if (unit.vel.len() > 0.08f && Mathf.chanceDelta(0.45)) {
             SpreadSystem.spawnBalloonTrail(unit);
         }
@@ -109,19 +109,21 @@ public class SeedlerAirUnitType extends UnitType {
 
         float grow = hatchGrow.get(unit.id, 1f);
         float diveProg = SpreadSystem.getAirDiveProgress(unit);
-        float rndScl = Mathf.randomSeed(unit.id + 5, 0.75f, 1.00f); // Max 100% actual 48x48 size
+        float rndScl = Mathf.randomSeed(unit.id + 5, 0.75f, 1.00f);
 
-        float bobY = (1f - diveProg) * Mathf.sin(Time.time + unit.id * 9f, 22f, 2.2f);
+        float bobY = (1f - diveProg) * Mathf.sin(Time.time + unit.id * 9f, 24f, 2.2f);
         float puff = SpreadSystem.breatheScale(unit.id * 11f, 32f, 0.06f);
         float diveScl = Mathf.lerp(1f, 0.48f, diveProg);
-        float snapRot = Math.round(unit.rotation / 90f) * 90f - 90f;
+
+        // Neutral gentle left/right balloon tilt (no forced front/back turning!)
+        float gentleSwayRot = Mathf.sin(Time.time + unit.id * 17f, 48f, 14f);
 
         float w = chosen.width * chosen.scl() * rndScl * grow * puff * diveScl;
         float h = chosen.height * chosen.scl() * rndScl * grow * puff * diveScl;
 
         Draw.z(Layer.flyingUnit);
         Draw.color(Color.white);
-        Draw.rect(chosen, unit.x, unit.y + bobY, w, h, snapRot);
+        Draw.rect(chosen, unit.x, unit.y + bobY, w, h, gentleSwayRot);
         Draw.reset();
     }
 }

@@ -8,6 +8,7 @@ import arc.math.Mathf;
 import arc.struct.IntFloatMap;
 import arc.util.Time;
 import mindustry.Vars;
+import mindustry.content.Fx;
 import mindustry.content.StatusEffects;
 import mindustry.gen.Sounds;
 import mindustry.gen.Unit;

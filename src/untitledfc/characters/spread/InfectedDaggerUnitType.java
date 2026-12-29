@@ -60,6 +60,10 @@ public class InfectedDaggerUnitType extends UnitType {
         rotateSpeed = 6f;
         useUnitCap = false;
         drawCell = false;
+        createScorch = false;
+        createWreck = false;
+        deathExplosionEffect = Fx.none;
+        deathSound = Sounds.plantBreak;
         stepShake = 0f;
         targetAir = false;
         targetGround = true;

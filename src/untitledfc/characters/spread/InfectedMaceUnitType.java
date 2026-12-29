@@ -12,7 +12,6 @@ import arc.util.Tmp;
 import mindustry.Vars;
 import mindustry.content.Fx;
 import mindustry.content.StatusEffects;
-import mindustry.entities.Effect;
 import mindustry.entities.Fires;
 import mindustry.entities.Units;
 import mindustry.entities.bullet.BasicBulletType;
@@ -24,6 +23,7 @@ import mindustry.gen.Teamc;
 import mindustry.gen.Unit;
 import mindustry.graphics.Layer;
 import mindustry.type.UnitType;
+import mindustry.world.Tile;
 import untitledfc.content.ModStatuses;
 
 public class InfectedMaceUnitType extends UnitType {
@@ -60,8 +60,7 @@ public class InfectedMaceUnitType extends UnitType {
     public static class MaceState {
         public float gunOffX, gunOffY, gunRot = 90f, gunTimer;
         public float ramTimer;
-        // 2 alternating rear butt-tentacles!
-        public float[] tentProg = new float[2];   // 0..1 out, 1..0 back in
+        public float[] tentProg = new float[2];
         public boolean[] tentOut = new boolean[2];
         public boolean[] tentHit = new boolean[2];
         public float[] tentTargetX = new float[2];
@@ -74,7 +73,7 @@ public class InfectedMaceUnitType extends UnitType {
         super(name);
         localizedName = "[#6b0b0b]Infected Mace[]";
         outlineColor = Color.valueOf("3C2B1A");
-        hidden = false; // Visible in Unit Spawner for testing!
+        hidden = false;
         constructor = MechUnit::create;
         aiController = InfectedMeleeAI::new;
 
@@ -96,26 +95,6 @@ public class InfectedMaceUnitType extends UnitType {
     }
 
     @Override
-    public void load() {
-        super.load();
-        TextureRegion body = findUnitSprite("infected-mace");
-        if (body.found()) {
-            region = body;
-            uiIcon = body;
-            fullIcon = body;
-        } else {
-            TextureRegion fallback = Core.atlas.find("mace");
-            if (fallback.found()) {
-                region = fallback;
-                uiIcon = fallback;
-                fullIcon = fallback;
-            }
-        }
-
-        customBase = findUnitSprite("infected-mace-base");
-        if (!customBase.found()) customBase = Core.atlas.find("mace-base");
-
-@Override
     public void load() {
         super.load();
         TextureRegion body = findUnitSprite("Infected-mace");
@@ -146,18 +125,32 @@ public class InfectedMaceUnitType extends UnitType {
         tentacleBase = findUnitSprite("infected-mace-base-tentacle");
         tentacleMid = findUnitSprite("infected-mace-tentacle");
         tentacleEnd = findUnitSprite("infected-mace-end-tentacle");
-}
+    }
+
+    private TextureRegion findUnitSprite(String shortName) {
+        TextureRegion r = Core.atlas.find("untitled-fictional-characters-" + shortName);
+        return r.found() ? r : Core.atlas.find(shortName);
+    }
+
+    private MaceState getState(Unit unit) {
+        MaceState st = states.get(unit.id);
+        if (st == null) {
+            st = new MaceState();
+            st.gunOffX = Mathf.randomSeed(unit.id * 11L, -4.5f, 4.5f);
+            st.gunOffY = Mathf.randomSeed(unit.id * 17L, -3.5f, 3.5f);
+            st.gunTimer = Mathf.random(20f, 50f);
+            states.put(unit.id, st);
+        }
+        return st;
     }
 
     @Override
     public void update(Unit unit) {
-        // Auto-convert to Nosoi team immediately even when spawned manually from Unit Spawner!
         if (unit.team != SpreadSystem.SPREAD_TEAM) {
             unit.team = SpreadSystem.SPREAD_TEAM;
         }
         super.update(unit);
 
-        // 1.5x Fire weakness for infected units
         boolean onFire = Fires.has(unit.tileX(), unit.tileY())
             || unit.hasEffect(StatusEffects.burning)
             || unit.hasEffect(StatusEffects.melting);
@@ -171,7 +164,6 @@ public class InfectedMaceUnitType extends UnitType {
         MaceState st = getState(unit);
         float dt = Time.delta;
 
-        // 1. Ramming damage on charge contact (no gun attack when ramming)
         if (st.ramTimer > 0f) st.ramTimer -= dt;
         if (unit.vel.len() > 0.35f && st.ramTimer <= 0f) {
             Unit ramVictim = Units.closestEnemy(unit.team, unit.x, unit.y, hitSize + 6f, u -> u.isGrounded());
@@ -184,7 +176,6 @@ public class InfectedMaceUnitType extends UnitType {
             }
         }
 
-        // 2. Random Anti-Air Homing Gun with random fire rate
         st.gunTimer -= dt;
         Unit airTarget = Units.closestEnemy(unit.team, unit.x, unit.y, 176f, Unit::isFlying);
         if (airTarget != null) {
@@ -202,7 +193,6 @@ public class InfectedMaceUnitType extends UnitType {
             st.gunRot = Angles.moveToward(st.gunRot, unit.rotation, 3f * dt);
         }
 
-        // 3. Two Alternating Rear Butt-Tentacles (attacks nearby targets even behind the unit!)
         if (st.tentCooldown > 0f) st.tentCooldown -= dt;
         Teamc meleeTarget = Units.closestTarget(unit.team, unit.x, unit.y, 62f,
             u -> u.isGrounded(), b -> b.block.targetable);
@@ -221,7 +211,7 @@ public class InfectedMaceUnitType extends UnitType {
 
         for (int i = 0; i < 2; i++) {
             if (st.tentOut[i]) {
-                st.tentProg[i] = Math.min(1f, st.tentProg[i] + dt / 9f); // Fast poke out
+                st.tentProg[i] = Math.min(1f, st.tentProg[i] + dt / 9f);
                 if (st.tentProg[i] >= 1f) {
                     st.tentOut[i] = false;
                     if (!st.tentHit[i]) {
@@ -230,7 +220,7 @@ public class InfectedMaceUnitType extends UnitType {
                     }
                 }
             } else if (st.tentProg[i] > 0f) {
-                st.tentProg[i] = Math.max(0f, st.tentProg[i] - dt / 12f); // Contracts back in
+                st.tentProg[i] = Math.max(0f, st.tentProg[i] - dt / 12f);
             }
         }
     }
@@ -243,7 +233,7 @@ public class InfectedMaceUnitType extends UnitType {
                     SpreadSystem.applyUnitCorruption(u, 0.35f);
                 }
             });
-            mindustry.world.Tile t = Vars.world.tileWorld(tx, ty);
+            Tile t = Vars.world.tileWorld(tx, ty);
             if (t != null && t.build != null && t.build.team != unit.team) {
                 t.build.damage(42f);
             }
@@ -273,7 +263,6 @@ public class InfectedMaceUnitType extends UnitType {
         float walkCycle = unit.moving() ? Mathf.sin(Time.time + unit.id * 7f, 5.2f, 3.8f) : 0f;
         float puff = SpreadSystem.breatheScale(unit.id * 11f, 38f, 0.045f);
 
-        // Draw rear alternating tentacles behind/reaching toward targets!
         drawRearTentacles(unit, st);
 
         Draw.z(Layer.groundUnit - 0.02f);
@@ -294,7 +283,6 @@ public class InfectedMaceUnitType extends UnitType {
                 region.width * region.scl() * puff, region.height * region.scl() * puff, rot);
         }
 
-        // Random anti-air organic gun pod
         if (antiAirGun.found()) {
             float gx = unit.x + Angles.trnsx(rot, st.gunOffX, st.gunOffY);
             float gy = unit.y + Angles.trnsy(rot, st.gunOffX, st.gunOffY);
@@ -307,7 +295,6 @@ public class InfectedMaceUnitType extends UnitType {
     private void drawRearTentacles(Unit unit, MaceState st) {
         if (!tentacleBase.found() && !tentacleMid.found() && !tentacleEnd.found()) return;
 
-        // Starts at the rear/butt of Infected Mace!
         float rearX = unit.x - Angles.trnsx(unit.rotation, 6.5f);
         float rearY = unit.y - Angles.trnsy(unit.rotation, 6.5f);
 
@@ -317,11 +304,9 @@ public class InfectedMaceUnitType extends UnitType {
 
             float tipX = Mathf.lerp(rearX, st.tentTargetX[i], p);
             float tipY = Mathf.lerp(rearY, st.tentTargetY[i], p);
-            float dist = Mathf.dst(rearX, rearY, tipX, tipY);
             float ang = Angles.angle(rearX, rearY, tipX, tipY);
             float sideCurve = (i == 0 ? 1f : -1f) * Mathf.sin(p * Mathf.pi) * 6.5f;
 
-            // Stacked segments: 1 Base + 4 repeating Middle segments + 1 End poker!
             int midCount = 4;
             int totalSegs = midCount + 2;
             Draw.z(Layer.groundUnit + 0.04f);
@@ -342,7 +327,6 @@ public class InfectedMaceUnitType extends UnitType {
                     : (tentacleMid.found() ? tentacleMid : tentacleEnd);
                 if (!segReg.found()) continue;
 
-                // All 3 sprites point diagonally top-left (~135 deg), so ang - 135f aims straight!
                 float segAng = Angles.angle(x0, y0, x1, y1) - 135f;
                 float segLen = Math.max(3f, Mathf.dst(x0, y0, x1, y1) * 1.25f);
                 Draw.rect(segReg, (x0 + x1) * 0.5f, (y0 + y1) * 0.5f, segLen, segLen, segAng);

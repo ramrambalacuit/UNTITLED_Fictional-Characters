@@ -87,6 +87,10 @@ public class InfectedMaceUnitType extends UnitType {
         rotateSpeed = 4.8f;
         useUnitCap = false;
         drawCell = false;
+        createScorch = false;
+        createWreck = false;
+        deathExplosionEffect = Fx.none;
+        deathSound = Sounds.plantBreak;
         stepShake = 0f;
         targetAir = true;
         targetGround = true;

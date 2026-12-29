@@ -36,8 +36,8 @@ public class SpreadTreeBlock extends Block {
     private static final int[] dirX = {-1, 0, 1, -1, 1, -1, 0, 1};
     private static final int[] dirY = {-1, -1, -1, 0, 0, 1, 1, 1};
 
-    public float baseSpreadInterval = 22f;
-    public float treeSpawnInterval = 185f;
+    public float baseSpreadInterval = 40f;   // Steady nerfed speed (no sizeSlowdown stall!)
+    public float treeSpawnInterval = 310f;   // ~5s tree sprout interval
     public float damageInterval = 15f;
     public float neighborDamagePerSec = 95f;
     public float unitAuraRange = 46f;
@@ -81,7 +81,7 @@ public class SpreadTreeBlock extends Block {
         super(name);
         localizedName = "[#6b0b0b]Nosoi[]";
         size = 1;
-        health = 2500;
+        health = 4250;
         solid = true;
         destructible = true;
         update = true;
@@ -141,7 +141,7 @@ public class SpreadTreeBlock extends Block {
         }
 
         public float getSpreadRadiusWorld() {
-            return (5.2f * 8f) * randomScale + 12f;
+            return (5.4f * 8f) * randomScale + 12f;
         }
 
         @Override
@@ -214,11 +214,10 @@ public class SpreadTreeBlock extends Block {
 
                         Building other = near.build;
                         if (other != null && other != this && other.team != SpreadSystem.SPREAD_TEAM && other.isValid()) {
-                            // Do not melt turrets/factories so Puppeteer can hijack them!
+                            // Trees infect buildings faster; skip melting turrets/factories so Puppeteer hijacks them!
+                            SpreadSystem.addBuildingInfection(other, sec * 1.8f);
                             if (!(other.block instanceof Turret) && !(other instanceof UnitFactoryBuild)) {
-                                if (hitIds.add(other.id)) {
-                                    other.damage(hitDamage);
-                                }
+                                if (hitIds.add(other.id)) other.damage(hitDamage);
                             }
                         }
                     }
@@ -232,39 +231,38 @@ public class SpreadTreeBlock extends Block {
                 });
             }
 
-            int totalTrees = SpreadSystem.normalTrees.size + SpreadSystem.mainTrees.size * 12;
-            float sizeSlowdown = 1f + (totalTrees / 70f);
-            float beatBoost = SpreadSystem.isBeating ? 1.75f : 1f;
+            float beatBoost = SpreadSystem.isBeating ? 1.5f : 1f;
 
             floorSpreadTimer += delta() * beatBoost;
-            if (floorSpreadTimer >= baseSpreadInterval * sizeSlowdown) {
-                floorSpreadTimer -= baseSpreadInterval * sizeSlowdown;
+            if (floorSpreadTimer >= baseSpreadInterval) {
+                floorSpreadTimer -= baseSpreadInterval;
                 if (!Vars.net.client()) {
-                    spreadFloorEdge(3);
+                    spreadFloorEdge();
                 }
             }
 
             spreadTimer += delta() * beatBoost;
-            if (spreadTimer >= treeSpawnInterval * sizeSlowdown) {
-                spreadTimer -= treeSpawnInterval * sizeSlowdown;
+            if (spreadTimer >= treeSpawnInterval) {
+                spreadTimer -= treeSpawnInterval;
                 if (!Vars.net.client()) {
                     trySpreadTreeOrEvolve();
                 }
             }
         }
 
-        private void spreadFloorEdge(int attempts) {
+        private void spreadFloorEdge() {
             float maxR = getSpreadRadiusWorld();
-            for (int n = 0; n < attempts; n++) {
-                int dx = Mathf.random(-6, 6);
-                int dy = Mathf.random(-6, 6);
+            int rTiles = Mathf.ceil(maxR / 8f);
+            for (int tries = 0; tries < 10; tries++) {
+                int dx = Mathf.random(-rTiles, rTiles);
+                int dy = Mathf.random(-rTiles, rTiles);
                 if (dx == 0 && dy == 0) continue;
 
                 Tile target = Vars.world.tile(tile.x + dx, tile.y + dy);
                 if (target != null && !SpreadSystem.isInfectedFloor(target) && SpreadSystem.canSpreadHere(target)
                     && Mathf.within(x, y, target.worldx(), target.worldy(), maxR)) {
                     if ((Math.abs(dx) <= 1 && Math.abs(dy) <= 1) || hasInfectedNeighbor(target)) {
-                        SpreadSystem.infectTile(target, 0.08f, Mathf.chance(0.25f));
+                        SpreadSystem.infectTile(target, 0.1f, Mathf.chance(0.25f));
                         return;
                     }
                 }

@@ -20,6 +20,9 @@ public class ModBlocks {
     public static Block healRoot;
     public static Block infectedHusk1;
     public static Block infectedHusk2;
+    public static Block infectedHusk3;
+    public static Block infectedHusk4;
+    public static Block infectedHusk5;
 
     public static void load() {
         spreadFloor = new SpreadFloorBlock("spread-floor");
@@ -31,5 +34,18 @@ public class ModBlocks {
         healRoot = new HealRootBlock("heal-root");
         infectedHusk1 = new InfectedHuskWall("infected-husk1", 1);
         infectedHusk2 = new InfectedHuskWall("infected-husk2", 2);
+        infectedHusk3 = new InfectedHuskWall("infected-husk3", 3);
+        infectedHusk4 = new InfectedHuskWall("infected-husk4", 4);
+        infectedHusk5 = new InfectedHuskWall("infected-husk5", 5);
+    }
+
+    public static Block getHuskForSize(int size) {
+        return switch (size) {
+            case 2 -> infectedHusk2;
+            case 3 -> infectedHusk3;
+            case 4 -> infectedHusk4;
+            case 5 -> infectedHusk5;
+            default -> infectedHusk1;
+        };
     }
 }

@@ -41,6 +41,10 @@ public class SeedlerAirUnitType extends UnitType {
         range = 16f;
         useUnitCap = false;
         drawCell = false;
+        createScorch = false;
+        createWreck = false;
+        deathExplosionEffect = Fx.none;
+        deathSound = Sounds.plantBreak;
         targetAir = false;
         targetGround = true;
     }

@@ -84,6 +84,7 @@ public class SpreadSystem {
     public static final Seq<TrapRootBuild> trapRoots = new Seq<>();
     public static final Seq<HealRootBuild> healRoots = new Seq<>();
     public static final Seq<InfectedHuskBuild> husks = new Seq<>();
+    private static final Seq<ResurrectEntry> resurrectQueue = new Seq<>();
 
     private static final IntMap<FloorState> floorStates = new IntMap<>();
     private static final IntSeq floorKeys = new IntSeq();
@@ -129,6 +130,7 @@ public class SpreadSystem {
     private static float spawnSoundCooldown = 0f;
     private static float mainTreeKillCooldown = 0f;
     private static float raidCheckTimer = 0f;
+    private static float resurrectTimer = 0f;
     private static float forestGasTimer = 0f;
 
     private static final Vec2 defenseAlertPos = new Vec2();
@@ -199,6 +201,14 @@ public class SpreadSystem {
     public static class PartialInfectState {
         public Building build;
         public float seconds;
+    }
+
+    public static class ResurrectEntry {
+        public float x, y;
+        public boolean isMace;
+        public ResurrectEntry(float x, float y, boolean isMace) {
+            this.x = x; this.y = y; this.isMace = isMace;
+        }
     }
 
     public static class UnitCorruptState {
@@ -298,6 +308,7 @@ public class SpreadSystem {
             }
         });
 
+        // 40% enemy resurrection + Main Tree wave resurrection for dead Daggers & Maces (NEVER Seedlers!)
         Events.on(UnitDestroyEvent.class, e -> {
             if (!Vars.state.isGame() || e.unit == null) return;
             Unit u = e.unit;
@@ -308,23 +319,33 @@ public class SpreadSystem {
             trapCatches.remove(u.id);
             if (trapPingTarget == u) trapPingTarget = null;
 
-            if (u.team == SPREAD_TEAM || Vars.net.client()) return;
+            if (Vars.net.client()) return;
+
+            // Nosoi infected unit died -> Main Tree resurrects Daggers & Maces (NOT Seedlers!)
+            if (u.team == SPREAD_TEAM) {
+                if (!mainTrees.isEmpty()) {
+                    if (u.type == ModUnits.infectedDagger) {
+                        resurrectQueue.add(new ResurrectEntry(u.x, u.y, false));
+                    } else if (u.type == ModUnits.infectedMace) {
+                        resurrectQueue.add(new ResurrectEntry(u.x, u.y, true));
+                    }
+                }
+                return;
+            }
 
             Tile t = Vars.world.tileWorld(u.x, u.y);
             boolean onOrNearSpread = isInfectedFloor(t) || findNearestTreeInRange(u.x, u.y, 88f) != null;
             if (!onOrNearSpread) return;
 
-            // Tier 4-5 unit death -> Main Heart Tree
             if (u.type.health >= 3500f || u.type.hitSize >= 24f) {
                 triggerSculkEdgeWave(t, 4, true, true);
                 return;
             }
 
-            // Tier-matched infected conversion! Mace (T2) -> Infected Mace; T1 -> Infected Dagger!
-            if (u.type.hitSize >= 12f && u.type.hitSize < 24f && Mathf.chance(0.45f)) {
-                spawnInfectedMaceAt(u.x, u.y);
-            } else if (u.type.hitSize < 12f && Mathf.chance(0.25f) && countLivingDaggers() < getMaxDaggerCap()) {
-                spawnInfectedDaggerAt(u.x, u.y);
+            // 40% chance for dead enemy units to be resurrected by Main Trees!
+            if (Mathf.chance(0.40f) && !mainTrees.isEmpty()) {
+                boolean isT2 = u.type.hitSize >= 12f;
+                resurrectQueue.add(new ResurrectEntry(u.x, u.y, isT2));
             }
 
             boolean spawnTree = (cst != null && cst.stage >= 3.5f) || u.type.hitSize >= 12f || Mathf.chance(0.45f);
@@ -362,6 +383,13 @@ public class SpreadSystem {
                 if (raidCheckTimer >= 12f) {
                     raidCheckTimer = 0f;
                     runSmartStrategicTick();
+                }
+
+                // 15-second Main Tree Resurrection Wave (Daggers & Maces only, never Seedlers!)
+                resurrectTimer += dtSec;
+                if (resurrectTimer >= 15f) {
+                    resurrectTimer = 0f;
+                    processMainTreeResurrectionWave();
                 }
             }
 
@@ -439,6 +467,7 @@ public class SpreadSystem {
         trapRoots.clear();
         healRoots.clear();
         husks.clear();
+        resurrectQueue.clear();
         floorStates.clear();
         floorKeys.clear();
         partialInfections.clear();
@@ -466,6 +495,7 @@ public class SpreadSystem {
         spawnSoundCooldown = 0f;
         mainTreeKillCooldown = 0f;
         raidCheckTimer = 0f;
+        resurrectTimer = 0f;
         forestGasTimer = 0f;
         defenseAlertTimer = 0f;
         trapPingTimer = 0f;
@@ -514,6 +544,52 @@ public class SpreadSystem {
         }
     }
 
+    private static void processMainTreeResurrectionWave() {
+        if (resurrectQueue.isEmpty() || mainTrees.isEmpty()) {
+            resurrectQueue.clear();
+            return;
+        }
+
+        int daggers = countLivingDaggers();
+        int maxDaggers = getMaxDaggerCap();
+        int maces = countLivingMaces();
+        int maxMaces = getMaxMaceCap();
+
+        while (!resurrectQueue.isEmpty()) {
+            ResurrectEntry entry = resurrectQueue.pop();
+            SpreadMainTreeBuild nearestMain = findNearestMainTree(entry.x, entry.y);
+            if (nearestMain == null) break;
+
+            float sx = nearestMain.x + Mathf.range(18f);
+            float sy = nearestMain.y + Mathf.range(18f);
+
+            if (entry.isMace) {
+                if (maces < maxMaces) {
+                    spawnInfectedMaceAt(sx, sy);
+                    maces++;
+                }
+            } else {
+                if (daggers < maxDaggers) {
+                    spawnInfectedDaggerAt(sx, sy);
+                    daggers++;
+                }
+            }
+        }
+    }
+
+    private static SpreadMainTreeBuild findNearestMainTree(float wx, float wy) {
+        SpreadMainTreeBuild best = null;
+        float bestD2 = Float.MAX_VALUE;
+        for (int i = 0; i < mainTrees.size; i++) {
+            SpreadMainTreeBuild m = mainTrees.get(i);
+            if (m != null && m.isValid()) {
+                float d2 = Mathf.dst2(wx, wy, m.x, m.y);
+                if (d2 < bestD2) { bestD2 = d2; best = m; }
+            }
+        }
+        return best;
+    }
+
     public static void reportTreeAttacked(float x, float y) {
         defenseAlertPos.set(x, y);
         defenseAlertTimer = 10f;
@@ -523,13 +599,9 @@ public class SpreadSystem {
         return defenseAlertTimer > 0f && Mathf.within(ux, uy, defenseAlertPos.x, defenseAlertPos.y, range);
     }
 
-    public static Vec2 getDefenseAlertPos() {
-        return defenseAlertPos;
-    }
+    public static Vec2 getDefenseAlertPos() { return defenseAlertPos; }
 
-    public static boolean isCaughtByTrap(Unit u) {
-        return u != null && trapCatches.containsKey(u.id);
-    }
+    public static boolean isCaughtByTrap(Unit u) { return u != null && trapCatches.containsKey(u.id); }
 
     public static void registerTrapCatch(Unit u, Building trap) {
         if (u == null || trap == null) return;
@@ -546,9 +618,7 @@ public class SpreadSystem {
         if (st != null) st.swallowed = true;
     }
 
-    public static void releaseTrapCatch(Unit u) {
-        if (u != null) trapCatches.remove(u.id);
-    }
+    public static void releaseTrapCatch(Unit u) { if (u != null) trapCatches.remove(u.id); }
 
     public static void pingTrapCatch(float x, float y, Unit target) {
         trapPingPos.set(x, y);
@@ -684,9 +754,7 @@ public class SpreadSystem {
         return best;
     }
 
-    public static boolean isRaiding(Unit unit) {
-        return unit != null && raidingUnitIds.contains(unit.id);
-    }
+    public static boolean isRaiding(Unit unit) { return unit != null && raidingUnitIds.contains(unit.id); }
 
     public static Teamc getRaidTargetForUnit(Unit u) {
         if (currentRaidTarget != null) {
@@ -771,6 +839,7 @@ public class SpreadSystem {
             GasCloud gc = gasClouds.get(i);
             gc.age += dtSec;
 
+            // Extremely weak Seedler gas: buildings don't immediately get infected!
             if (gc.isExplosionGas && !gc.infectionStarted && gc.age >= 1.6f) {
                 gc.infectionStarted = true;
                 if (!Vars.net.client()) {
@@ -783,9 +852,9 @@ public class SpreadSystem {
                             Tile t = Vars.world.tile(cx + dx, cy + dy);
                             if (t == null) continue;
                             if (t.build != null && t.build.team != SPREAD_TEAM) {
-                                addBuildingInfection(t.build, 9.5f); // Fast Air SEEDLER gas infection boost!
-                            } else if (canSpreadHere(t) && Mathf.chance(0.45f)) {
-                                infectTileWithGrace(t, 0.2f, false, 30f);
+                                addBuildingInfection(t.build, 2.2f);
+                            } else if (canSpreadHere(t) && Mathf.chance(0.28f)) {
+                                infectTileWithGrace(t, 0.18f, false, 20f);
                             }
                         }
                     }
@@ -836,25 +905,29 @@ public class SpreadSystem {
             }
         }
 
-        if (mainTrees.size < 2 || !Mathf.chance(0.45f)) return;
+        if (mainTrees.isEmpty()) return;
+        float raidChance = mainTrees.size >= 2 ? 0.65f : 0.50f;
+        if (!Mathf.chance(raidChance)) return;
 
-        int requiredGuards = mainTrees.size * 2;
         Seq<Unit> idleDaggers = new Seq<>();
-        Seq<Unit> idleExtras = new Seq<>();
+        Seq<Unit> idleMaces = new Seq<>();
+        Seq<Unit> idleSeedlers = new Seq<>();
 
         for (Unit u : Groups.unit) {
             if (u.team != SPREAD_TEAM || u.dead || raidingUnitIds.contains(u.id)) continue;
             if (u.type == ModUnits.infectedDagger) idleDaggers.add(u);
-            else if ((u.type == ModUnits.infectedMace || u.type == ModUnits.seedler || u.type == ModUnits.seedler3 || u.type == ModUnits.seedlerAir)
+            else if (u.type == ModUnits.infectedMace) idleMaces.add(u);
+            else if ((u.type == ModUnits.seedler || u.type == ModUnits.seedler3 || u.type == ModUnits.seedlerAir)
                 && getLatchedHost(u) == null && !isAirDiving(u)) {
-                idleExtras.add(u);
+                idleSeedlers.add(u);
             }
         }
 
-        int surplusDaggers = idleDaggers.size - requiredGuards;
-        if (surplusDaggers <= 0) return;
+        int keepGuards = Math.min(idleDaggers.size, mainTrees.size);
+        int surplusDaggers = Math.max(0, idleDaggers.size - keepGuards);
+        int totalSquad = surplusDaggers + idleMaces.size + idleSeedlers.size;
+        if (totalSquad < 2) return;
 
-        int totalSquad = surplusDaggers + idleExtras.size;
         SpreadMainTreeBuild origin = mainTrees.random();
         if (origin == null || !origin.isValid()) return;
 
@@ -862,10 +935,11 @@ public class SpreadSystem {
         if (target == null) return;
 
         int nearbyDefenders = countNearbyDefenders(target.x(), target.y(), 96f);
-        if (totalSquad >= nearbyDefenders + 2) {
+        if (totalSquad >= Math.max(2, nearbyDefenders + 1)) {
             currentRaidTarget = target;
-            for (int i = requiredGuards; i < idleDaggers.size; i++) raidingUnitIds.add(idleDaggers.get(i).id);
-            for (int i = 0; i < idleExtras.size; i++) raidingUnitIds.add(idleExtras.get(i).id);
+            for (int i = keepGuards; i < idleDaggers.size; i++) raidingUnitIds.add(idleDaggers.get(i).id);
+            for (int i = 0; i < idleMaces.size; i++) raidingUnitIds.add(idleMaces.get(i).id);
+            for (int i = 0; i < idleSeedlers.size; i++) raidingUnitIds.add(idleSeedlers.get(i).id);
         }
     }
 
@@ -921,7 +995,6 @@ public class SpreadSystem {
         return false;
     }
 
-    // HP-scaled 30s building infection!
     public static void addBuildingInfection(Building b, float rawAmount) {
         if (b == null || !b.isValid() || b.team == SPREAD_TEAM) return;
         PartialInfectState st = partialInfections.get(b.id);
@@ -939,7 +1012,10 @@ public class SpreadSystem {
     }
 
     public static void seedlerInfectBuilding(Building b, float dtSec) {
-        addBuildingInfection(b, dtSec * 3.5f); // Ground/Air Seedlers infect buildings fastest!
+        addBuildingInfection(b, dtSec * 1.4f); // Weak Seedler building infection
+        if (Mathf.chance(0.08f)) {
+            spawnGasCloud(b.x + Mathf.range(6f), b.y + Mathf.range(6f), 14f, 1.8f, false);
+        }
     }
 
     private static void updatePartialBuildingInfections(float dtSec) {
@@ -954,15 +1030,11 @@ public class SpreadSystem {
                 continue;
             }
 
-            if (b.tile != null && Fires.has(b.tile.x, b.tile.y)) {
-                ps.seconds -= dtSec * 4.5f;
-            }
+            if (b.tile != null && Fires.has(b.tile.x, b.tile.y)) ps.seconds -= dtSec * 4.5f;
 
             float hitR = b.block.size * 4.5f + 4f;
             for (Bullet bul : Groups.bullet) {
-                if (bul.team != SPREAD_TEAM && bul.within(b.x, b.y, hitR)) {
-                    ps.seconds -= 1.8f;
-                }
+                if (bul.team != SPREAD_TEAM && bul.within(b.x, b.y, hitR)) ps.seconds -= 1.8f;
             }
 
             if (ps.seconds <= 0f) removeKeys.add(entry.key);
@@ -984,15 +1056,11 @@ public class SpreadSystem {
             float frac = Mathf.clamp(ps.seconds / 30f, 0f, 1f);
             float sz = b.block.size * 8f * (0.4f + 0.6f * frac);
             Draw.color(0.35f, 0.03f, 0.03f, 0.3f + frac * 0.45f);
-            if (rootReg != null && rootReg.found()) {
-                Draw.rect(rootReg, b.x, b.y, sz, sz, (b.id % 4) * 90f);
-            } else {
-                Fill.rect(b.x, b.y, sz, sz);
-            }
+            if (rootReg != null && rootReg.found()) Draw.rect(rootReg, b.x, b.y, sz, sz, (b.id % 4) * 90f);
+            else Fill.rect(b.x, b.y, sz, sz);
         }
     }
 
-    // Converts ANY captured building into an InfectedHuskWall keeping its exact HP!
     private static void convertToInfectedHusk(Building b) {
         if (b == null || !b.isValid() || b.team == SPREAD_TEAM || b.tile == null) return;
         Tile center = b.tile;
@@ -1315,9 +1383,7 @@ public class SpreadSystem {
 
                 flashedWord = TAUNT_WORDS[Mathf.random(TAUNT_WORDS.length - 1)];
                 flashedWordTimer = 1.15f;
-                if (spreadTalk != null) {
-                    spreadTalk.at(Core.camera.position.x, Core.camera.position.y, 1f, 0.9f);
-                }
+                if (spreadTalk != null) spreadTalk.at(Core.camera.position.x, Core.camera.position.y, 1f, 0.9f);
             }
         } else {
             eyeLookCharge = 0f;
@@ -1452,22 +1518,19 @@ public class SpreadSystem {
         Fonts.def.getData().setScale(prevX, prevY);
     }
 
-    // Visible Gas clouds emitted around trees inside deep forest!
     private static void updateForestGroundGas(float dtSec) {
         forestGasTimer += dtSec;
-        if (forestGasTimer < 1.4f) return;
+        if (forestGasTimer < 1.2f) return;
         forestGasTimer = 0f;
 
         if (!mainTrees.isEmpty()) {
             SpreadMainTreeBuild m = mainTrees.random();
-            if (m != null && m.isValid()) {
-                spawnGasCloud(m.x + Mathf.range(48f), m.y + Mathf.range(48f), 26f, 2.8f, false);
-            }
+            if (m != null && m.isValid()) spawnGasCloud(m.x + Mathf.range(48f), m.y + Mathf.range(48f), 28f, 3.0f, false);
         }
         if (!normalTrees.isEmpty()) {
             SpreadTreeBuild t = normalTrees.random();
             if (t != null && t.isValid() && isInsideHiveInterior(t.x, t.y)) {
-                spawnGasCloud(t.x + Mathf.range(24f), t.y + Mathf.range(24f), 20f, 2.5f, false);
+                spawnGasCloud(t.x + Mathf.range(24f), t.y + Mathf.range(24f), 22f, 2.6f, false);
             }
         }
     }
@@ -1485,9 +1548,7 @@ public class SpreadSystem {
             for (int dy = -radius; dy <= radius; dy++) {
                 if (dx * dx + dy * dy > radius * radius) continue;
                 Tile t = Vars.world.tile(waveOrigin.x + dx, waveOrigin.y + dy);
-                if (t != null && canSpreadHere(t)) {
-                    infectTileWithGrace(t, 0.25f, dx == 0 && dy == 0, 45f);
-                }
+                if (t != null && canSpreadHere(t)) infectTileWithGrace(t, 0.25f, dx == 0 && dy == 0, 45f);
             }
         }
 
@@ -1524,11 +1585,20 @@ public class SpreadSystem {
     }
 
     public static int getMaxDaggerCap() { return mainTrees.size * 5; }
+    public static int getMaxMaceCap() { return mainTrees.size * 3; }
 
     public static int countLivingDaggers() {
         int c = 0;
         for (Unit u : Groups.unit) {
             if (u.team == SPREAD_TEAM && u.type == ModUnits.infectedDagger && !u.dead) c++;
+        }
+        return c;
+    }
+
+    public static int countLivingMaces() {
+        int c = 0;
+        for (Unit u : Groups.unit) {
+            if (u.team == SPREAD_TEAM && u.type == ModUnits.infectedMace && !u.dead) c++;
         }
         return c;
     }
@@ -1572,7 +1642,7 @@ public class SpreadSystem {
     }
 
     private static void spawnInfectedMaceAt(float wx, float wy) {
-        if (ModUnits.infectedMace == null) return;
+        if (ModUnits.infectedMace == null || countLivingMaces() >= getMaxMaceCap()) return;
         Unit u = ModUnits.infectedMace.spawn(SPREAD_TEAM, wx, wy);
         if (u != null) SpreadTreeBlock.spreadGrowEffect.at(wx, wy);
     }
@@ -1838,7 +1908,6 @@ public class SpreadSystem {
             if (anchored) {
                 st.corruption = Math.min(1f, st.corruption + elapsedSec * 0.35f);
             } else {
-                // Instant fast root decay (~1.3s) the moment trees in the area die!
                 st.corruption -= elapsedSec * 0.78f;
                 if (st.corruption <= 0f) {
                     clearSingleTile(tile, st);
@@ -1846,8 +1915,7 @@ public class SpreadSystem {
                 }
             }
 
-            // Pick an actually open uninfected neighbor inside tree spread radius so roots never stall!
-            if (!Vars.net.client() && st.ageSec >= 1.5f && isWithinAnySpreadAnchorRadius(tile) && Mathf.chance(0.14f)) {
+            if (!Vars.net.client() && st.ageSec >= 1.5f && isWithinAnySpreadAnchorRadius(tile) && Mathf.chance(0.16f)) {
                 spreadToOpenNeighbor(tile);
             }
 
@@ -1855,7 +1923,6 @@ public class SpreadSystem {
                 spawnLongTrapStalk(tile);
             }
 
-            // Roots infect adjacent buildings VERY SLOWLY (trees & Seedlers are faster!)
             if (!Vars.net.client()) {
                 for (int i = 0; i < 4; i++) {
                     Tile n = Vars.world.tile(tile.x + dirX[i * 2 + 1], tile.y + dirY[i * 2 + 1]);
@@ -1869,7 +1936,6 @@ public class SpreadSystem {
                 }
             }
 
-            // Turrets & Seed Pods ONLY spawn near any living tree!
             if (!Vars.net.client() && st.ageSec >= 60f && tile.block() == Blocks.air && Mathf.chance(0.018f)) {
                 boolean nearTree = findNearestTreeInRange(tile.worldx(), tile.worldy(), 8.5f * 8f) != null;
                 if (nearTree) {
@@ -2055,13 +2121,11 @@ public class SpreadSystem {
                 if (cst.walkRootTimer >= 0.65f) {
                     cst.walkRootTimer = 0f;
                     Tile t = Vars.world.tileWorld(u.x, u.y);
-                    if (t != null && !isInfectedFloor(t) && canSpreadHere(t)) {
-                        infectTile(t, 0.15f, false);
-                    }
+                    if (t != null && !isInfectedFloor(t) && canSpreadHere(t)) infectTile(t, 0.15f, false);
                 }
             }
 
-            // Stage 4 live transformation -> becomes its tier's Infected version with full Infected HP!
+            // Stage 4 transformation -> converts live unit into Infected Dagger or Infected Mace with new Infected HP!
             if (cst != null && cst.stage >= 4f && !Vars.net.client() && u.isGrounded()) {
                 corruptedUnits.remove(u.id);
                 float ux = u.x, uy = u.y;

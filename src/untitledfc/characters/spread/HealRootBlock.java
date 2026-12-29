@@ -1,6 +1,7 @@
 package untitledfc.characters.spread;
 
 import arc.Core;
+import arc.graphics.Color;
 import arc.graphics.g2d.Draw;
 import arc.graphics.g2d.TextureRegion;
 import arc.math.Mathf;
@@ -31,7 +32,7 @@ public class HealRootBlock extends Block {
         super(name);
         localizedName = "[#6b0b0b]Healing Root[]";
         size = 1;
-        health = 900;
+        health = 765;
         solid = true;
         destructible = true;
         update = true;
@@ -84,7 +85,7 @@ public class HealRootBlock extends Block {
             super.created();
             rotIndex = Mathf.random(3);
             variantIdx = Mathf.random(1);
-            randomScale = Mathf.random(0.75f, 1.00f); // Max 100% actual 48x48 size
+            randomScale = Mathf.random(0.75f, 1.00f);
             beatPeriod = Mathf.random(1.75f, 2.25f);
             independentBeatTimer = Mathf.random(beatPeriod);
         }
@@ -155,21 +156,22 @@ public class HealRootBlock extends Block {
             float rot = rotIndex * 90f;
             float beatScale = randomScale * (1f + pulseAlpha * 0.14f);
 
-            float r = Mathf.lerp(0.05f, 0.85f, pulseAlpha);
-            float g = Mathf.lerp(0.05f, 0.08f, pulseAlpha);
-            float b = Mathf.lerp(0.05f, 0.08f, pulseAlpha);
-
             TextureRegion rootReg = rootVariants[variantIdx].found() ? rootVariants[variantIdx] : region;
             Draw.z(Layer.blockOver + 0.15f);
             if (rootReg.found()) {
-                Draw.color(r, g, b, 1f);
+                Draw.color(Color.white); // Outer roots keep their normal colors!
                 Draw.rect(rootReg, x, y,
                     rootReg.width * rootReg.scl() * beatScale,
                     rootReg.height * rootReg.scl() * beatScale, rot);
             }
+
+            // ONLY the white core turns black -> crimson red when healing!
             if (coreRegion.found()) {
                 Draw.z(Layer.blockOver + 0.2f);
-                Draw.color(Mathf.lerp(0.04f, 1.0f, pulseAlpha), g, b, 1f);
+                float cr = Mathf.lerp(0.04f, 0.96f, pulseAlpha);
+                float cg = Mathf.lerp(0.04f, 0.08f, pulseAlpha);
+                float cb = Mathf.lerp(0.04f, 0.08f, pulseAlpha);
+                Draw.color(cr, cg, cb, 1f);
                 Draw.rect(coreRegion, x, y,
                     coreRegion.width * coreRegion.scl() * beatScale,
                     coreRegion.height * coreRegion.scl() * beatScale, rot);

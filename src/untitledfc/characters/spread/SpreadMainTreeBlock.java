@@ -34,8 +34,8 @@ import untitledfc.characters.spread.SpreadTreeBlock.SpreadTreeBuild;
 import untitledfc.content.ModBlocks;
 
 public class SpreadMainTreeBlock extends Block {
-    public float baseSpreadInterval = 18f;
-    public float treeSpawnInterval = 155f;
+    public float baseSpreadInterval = 28f;
+    public float treeSpawnInterval = 240f;
     public float damageInterval = 15f;
     public float neighborDamagePerSec = 180f;
     public float unitAuraRange = 72f;
@@ -52,7 +52,7 @@ public class SpreadMainTreeBlock extends Block {
         super(name);
         localizedName = "[#6b0b0b]Nosoi Heart[]";
         size = 2;
-        health = 30000;
+        health = 25500;
         solid = true;
         destructible = true;
         update = true;
@@ -138,7 +138,7 @@ public class SpreadMainTreeBlock extends Block {
         }
 
         public float getSpreadRadiusWorld() {
-            return (9.5f * 8f) * randomScale + 16f;
+            return (9.8f * 8f) * randomScale + 16f;
         }
 
         @Override
@@ -162,7 +162,7 @@ public class SpreadMainTreeBlock extends Block {
             if (!playEntranceAnim) {
                 mainAppearProgress = 1f;
             }
-            SpreadSystem.infectTile(tile, 0.65f, false);
+            SpreadSystem.forceInfectTile(tile, 0.7f, false);
             SpreadSystem.playSpawnFeedback(tile, true);
         }
 
@@ -213,7 +213,6 @@ public class SpreadMainTreeBlock extends Block {
                 }
             }
 
-            // Heal wave on every Main Heartbeat when any nearby tree/turret/unit took damage!
             if (SpreadSystem.isBeating) {
                 if (!healedThisBeat) {
                     healedThisBeat = true;
@@ -223,17 +222,18 @@ public class SpreadMainTreeBlock extends Block {
                 healedThisBeat = false;
             }
 
+            // Immediate opening root burst right when placed -> 2-4 normal trees -> Main Tree last!
             if (playEntranceAnim) {
                 entranceTimer += delta();
-                if (burstRing < 7 && entranceTimer >= (burstRing + 1) * 7f) {
+                if (burstRing < 7 && entranceTimer >= burstRing * 6f) {
                     burstRing++;
                     if (!Vars.net.client()) runRootRing(burstRing);
                 }
-                if (entranceTimer >= 42f && burstTreesSpawned < burstTreesTarget && !Vars.net.client()) {
+                if (entranceTimer >= 40f && burstTreesSpawned < burstTreesTarget && !Vars.net.client()) {
                     if (trySpawnNormalTreeNearMain(true)) burstTreesSpawned++;
                 }
-                if (entranceTimer >= 85f && mainAppearProgress < 1f) {
-                    mainAppearProgress = Math.min(1f, mainAppearProgress + delta() / 65f);
+                if (entranceTimer >= 75f && mainAppearProgress < 1f) {
+                    mainAppearProgress = Math.min(1f, mainAppearProgress + delta() / 60f);
                 }
             }
 
@@ -250,6 +250,7 @@ public class SpreadMainTreeBlock extends Block {
                         if (near == null) continue;
                         Building other = near.build;
                         if (other != null && other != this && other.team != SpreadSystem.SPREAD_TEAM && other.isValid()) {
+                            SpreadSystem.addBuildingInfection(other, sec * 2.2f);
                             if (!(other.block instanceof Turret) && !(other instanceof UnitFactoryBuild)) {
                                 if (hitIds.add(other.id)) other.damage(hitDamage);
                             }
@@ -265,22 +266,21 @@ public class SpreadMainTreeBlock extends Block {
                 });
             }
 
-            int totalTrees = SpreadSystem.normalTrees.size + SpreadSystem.mainTrees.size * 12;
-            float sizeSlowdown = 1f + (totalTrees / 70f);
-            float beatBoost = SpreadSystem.isBeating ? 1.8f : 1f;
+            float beatBoost = SpreadSystem.isBeating ? 1.55f : 1f;
 
             floorTimer += delta() * beatBoost;
-            if (floorTimer >= baseSpreadInterval * sizeSlowdown) {
-                floorTimer -= baseSpreadInterval * sizeSlowdown;
+            if (floorTimer >= baseSpreadInterval) {
+                floorTimer -= baseSpreadInterval;
                 if (!Vars.net.client()) {
                     float maxR = getSpreadRadiusWorld();
-                    for (int i = 0; i < 4; i++) {
-                        int dx = Mathf.random(-10, 10);
-                        int dy = Mathf.random(-10, 10);
+                    int rTiles = Mathf.ceil(maxR / 8f);
+                    for (int i = 0; i < 8; i++) {
+                        int dx = Mathf.random(-rTiles, rTiles);
+                        int dy = Mathf.random(-rTiles, rTiles);
                         Tile dest = Vars.world.tile(tile.x + dx, tile.y + dy);
                         if (dest != null && !SpreadSystem.isInfectedFloor(dest) && SpreadSystem.canSpreadHere(dest)
                             && Mathf.within(x, y, dest.worldx(), dest.worldy(), maxR)) {
-                            SpreadSystem.infectTile(dest, 0.14f, i == 0 && Mathf.chance(0.35f));
+                            SpreadSystem.infectTile(dest, 0.16f, i == 0 && Mathf.chance(0.35f));
                             break;
                         }
                     }
@@ -288,8 +288,8 @@ public class SpreadMainTreeBlock extends Block {
             }
 
             treeTimer += delta() * beatBoost;
-            if (treeTimer >= treeSpawnInterval * sizeSlowdown) {
-                treeTimer -= treeSpawnInterval * sizeSlowdown;
+            if (treeTimer >= treeSpawnInterval) {
+                treeTimer -= treeSpawnInterval;
                 if (!Vars.net.client() && SpreadSystem.normalTrees.size < SpreadSystem.MAX_NORMAL_TREES) {
                     trySpawnNormalTreeNearMain(false);
                 }
@@ -302,8 +302,8 @@ public class SpreadMainTreeBlock extends Block {
                 for (int dy = -ring; dy <= ring; dy++) {
                     if (dx * dx + dy * dy > ring * ring) continue;
                     Tile t = Vars.world.tile(tile.x + dx, tile.y + dy);
-                    if (t != null && !SpreadSystem.isInfectedFloor(t) && SpreadSystem.canSpreadHere(t) && Mathf.chance(0.8f)) {
-                        SpreadSystem.infectTile(t, 0.25f, !soundPlayed);
+                    if (t != null && !SpreadSystem.isInfectedFloor(t) && SpreadSystem.canSpreadHere(t) && Mathf.chance(0.85f)) {
+                        SpreadSystem.forceInfectTile(t, 0.35f, !soundPlayed);
                         soundPlayed = true;
                     }
                 }

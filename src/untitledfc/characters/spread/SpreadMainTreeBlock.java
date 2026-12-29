@@ -138,7 +138,7 @@ public class SpreadMainTreeBlock extends Block {
         }
 
         public float getSpreadRadiusWorld() {
-            return (9.8f * 8f) * randomScale + 16f;
+            return (10.5f * 8f) * Math.max(0.85f, randomScale);
         }
 
         @Override
@@ -171,6 +171,7 @@ public class SpreadMainTreeBlock extends Block {
             super.display(table);
             table.row();
             table.label(() -> "[#b82525]Daggers: " + SpreadSystem.countLivingDaggers() + " / " + SpreadSystem.getMaxDaggerCap()
+                + "  |  Maces: " + SpreadSystem.countLivingMaces() + " / " + SpreadSystem.getMaxMaceCap()
                 + "  |  Seedlers: " + SpreadSystem.countLivingSeedlers() + " / " + SpreadSystem.getMaxSeedlerCap() + "[]").padTop(4f);
         }
 
@@ -222,7 +223,6 @@ public class SpreadMainTreeBlock extends Block {
                 healedThisBeat = false;
             }
 
-            // Immediate opening root burst right when placed -> 2-4 normal trees -> Main Tree last!
             if (playEntranceAnim) {
                 entranceTimer += delta();
                 if (burstRing < 7 && entranceTimer >= burstRing * 6f) {
@@ -266,9 +266,8 @@ public class SpreadMainTreeBlock extends Block {
                 });
             }
 
-            float beatBoost = SpreadSystem.isBeating ? 1.55f : 1f;
-
-            floorTimer += delta() * beatBoost;
+            // Fixed steady spread speed
+            floorTimer += delta();
             if (floorTimer >= baseSpreadInterval) {
                 floorTimer -= baseSpreadInterval;
                 if (!Vars.net.client()) {
@@ -287,7 +286,7 @@ public class SpreadMainTreeBlock extends Block {
                 }
             }
 
-            treeTimer += delta() * beatBoost;
+            treeTimer += delta();
             if (treeTimer >= treeSpawnInterval) {
                 treeTimer -= treeSpawnInterval;
                 if (!Vars.net.client() && SpreadSystem.normalTrees.size < SpreadSystem.MAX_NORMAL_TREES) {

@@ -77,8 +77,8 @@ public class InfectedMaceUnitType extends UnitType {
         constructor = MechUnit::create;
         aiController = InfectedMeleeAI::new;
 
-        health = 1150f;
-        armor = 4f;
+        health = 1850f;
+        armor = 5f;
         speed = 0.54f;
         accel = 0.055f;
         drag = 0.05f;
@@ -94,8 +94,6 @@ public class InfectedMaceUnitType extends UnitType {
         stepShake = 0f;
         targetAir = true;
         targetGround = true;
-        deathExplosionEffect = Fx.none;
-        deathSound = Sounds.plantBreak;
     }
 
     @Override
@@ -168,18 +166,20 @@ public class InfectedMaceUnitType extends UnitType {
         MaceState st = getState(unit);
         float dt = Time.delta;
 
+        // Ramming collision damage
         if (st.ramTimer > 0f) st.ramTimer -= dt;
         if (unit.vel.len() > 0.35f && st.ramTimer <= 0f) {
             Unit ramVictim = Units.closestEnemy(unit.team, unit.x, unit.y, hitSize + 6f, u -> u.isGrounded());
             if (ramVictim != null) {
                 st.ramTimer = 28f;
-                ramVictim.damage(48f);
-                ramVictim.vel.add(Tmp.v1.trns(unit.angleTo(ramVictim), 3.2f));
+                ramVictim.damage(75f);
+                ramVictim.vel.add(Tmp.v1.trns(unit.angleTo(ramVictim), 3.4f));
                 SpreadSystem.applyUnitCorruption(ramVictim, 0.35f);
                 SpreadTreeBlock.spreadDecayEffect.at(ramVictim.x, ramVictim.y);
             }
         }
 
+        // Random Anti-Air Homing Gun
         st.gunTimer -= dt;
         Unit airTarget = Units.closestEnemy(unit.team, unit.x, unit.y, 176f, Unit::isFlying);
         if (airTarget != null) {
@@ -197,6 +197,7 @@ public class InfectedMaceUnitType extends UnitType {
             st.gunRot = Angles.moveToward(st.gunRot, unit.rotation, 3f * dt);
         }
 
+        // 2 Alternating Straight Rear Tail-Tentacles with random fire rate!
         if (st.tentCooldown > 0f) st.tentCooldown -= dt;
         Teamc meleeTarget = Units.closestTarget(unit.team, unit.x, unit.y, 62f,
             u -> u.isGrounded(), b -> b.block.targetable);
@@ -209,13 +210,13 @@ public class InfectedMaceUnitType extends UnitType {
                 st.tentTargetX[idx] = meleeTarget.x();
                 st.tentTargetY[idx] = meleeTarget.y();
                 st.nextTentacle = 1 - idx;
-                st.tentCooldown = 16f;
+                st.tentCooldown = Mathf.random(14f, 34f); // Random organic fire rate
             }
         }
 
         for (int i = 0; i < 2; i++) {
             if (st.tentOut[i]) {
-                st.tentProg[i] = Math.min(1f, st.tentProg[i] + dt / 9f);
+                st.tentProg[i] = Math.min(1f, st.tentProg[i] + dt / 8f);
                 if (st.tentProg[i] >= 1f) {
                     st.tentOut[i] = false;
                     if (!st.tentHit[i]) {
@@ -224,7 +225,7 @@ public class InfectedMaceUnitType extends UnitType {
                     }
                 }
             } else if (st.tentProg[i] > 0f) {
-                st.tentProg[i] = Math.max(0f, st.tentProg[i] - dt / 12f);
+                st.tentProg[i] = Math.max(0f, st.tentProg[i] - dt / 11f);
             }
         }
     }
@@ -233,13 +234,13 @@ public class InfectedMaceUnitType extends UnitType {
         if (!Vars.net.client()) {
             Units.nearbyEnemies(unit.team, tx, ty, 16f, u -> {
                 if (u.isGrounded()) {
-                    u.damage(42f);
+                    u.damage(68f);
                     SpreadSystem.applyUnitCorruption(u, 0.35f);
                 }
             });
             Tile t = Vars.world.tileWorld(tx, ty);
             if (t != null && t.build != null && t.build.team != unit.team) {
-                t.build.damage(42f);
+                t.build.damage(68f);
             }
         }
         SpreadSystem.playThrustSound(tx, ty);
@@ -296,44 +297,44 @@ public class InfectedMaceUnitType extends UnitType {
         Draw.reset();
     }
 
+    // Connected straight extending tail tentacles (no sideways bending!)
     private void drawRearTentacles(Unit unit, MaceState st) {
         if (!tentacleBase.found() && !tentacleMid.found() && !tentacleEnd.found()) return;
 
-        float rearX = unit.x - Angles.trnsx(unit.rotation, 6.5f);
-        float rearY = unit.y - Angles.trnsy(unit.rotation, 6.5f);
+        float rearX = unit.x - Angles.trnsx(unit.rotation, 6.0f);
+        float rearY = unit.y - Angles.trnsy(unit.rotation, 6.0f);
 
         for (int i = 0; i < 2; i++) {
             float p = st.tentProg[i];
             if (p <= 0.02f) continue;
 
-            float tipX = Mathf.lerp(rearX, st.tentTargetX[i], p);
-            float tipY = Mathf.lerp(rearY, st.tentTargetY[i], p);
-            float ang = Angles.angle(rearX, rearY, tipX, tipY);
-            float sideCurve = (i == 0 ? 1f : -1f) * Mathf.sin(p * Mathf.pi) * 6.5f;
+            float fullDist = Mathf.dst(rearX, rearY, st.tentTargetX[i], st.tentTargetY[i]);
+            float curDist = Math.max(4f, fullDist * p);
+            float ang = Angles.angle(rearX, rearY, st.tentTargetX[i], st.tentTargetY[i]);
 
-            int midCount = 4;
-            int totalSegs = midCount + 2;
+            // Slight side offset so Tentacle 1 & 2 connect from left/right sides of the rear
+            float sideOff = (i == 0 ? 1.8f : -1.8f);
+            float startX = rearX + Angles.trnsx(ang + 90f, sideOff);
+            float startY = rearY + Angles.trnsy(ang + 90f, sideOff);
+
+            float segStep = 4.2f; // Tight overlap so 25x25 pieces stay 100% connected!
+            int totalSegs = Math.max(2, Mathf.ceil(curDist / segStep));
+            float actualStep = curDist / totalSegs;
+
             Draw.z(Layer.groundUnit + 0.04f);
-
             for (int s = 0; s < totalSegs; s++) {
-                float f0 = (float) s / totalSegs;
-                float f1 = (float) (s + 1) / totalSegs;
-                float c0 = Mathf.sin(f0 * Mathf.pi) * sideCurve;
-                float c1 = Mathf.sin(f1 * Mathf.pi) * sideCurve;
-
-                float x0 = Mathf.lerp(rearX, tipX, f0) + Angles.trnsx(ang + 90f, c0);
-                float y0 = Mathf.lerp(rearY, tipY, f0) + Angles.trnsy(ang + 90f, c0);
-                float x1 = Mathf.lerp(rearX, tipX, f1) + Angles.trnsx(ang + 90f, c1);
-                float y1 = Mathf.lerp(rearY, tipY, f1) + Angles.trnsy(ang + 90f, c1);
+                float d = (s + 0.5f) * actualStep;
+                float sx = startX + Angles.trnsx(ang, d);
+                float sy = startY + Angles.trnsy(ang, d);
 
                 TextureRegion segReg = (s == 0 && tentacleBase.found()) ? tentacleBase
                     : (s == totalSegs - 1 && tentacleEnd.found()) ? tentacleEnd
                     : (tentacleMid.found() ? tentacleMid : tentacleEnd);
                 if (!segReg.found()) continue;
 
-                float segAng = Angles.angle(x0, y0, x1, y1) - 135f;
-                float segLen = Math.max(3f, Mathf.dst(x0, y0, x1, y1) * 1.25f);
-                Draw.rect(segReg, (x0 + x1) * 0.5f, (y0 + y1) * 0.5f, segLen, segLen, segAng);
+                float drawSz = segReg.width * segReg.scl();
+                float tailWiggle = Mathf.sin(Time.time + s * 6f + i * 15f, 10f, 4f);
+                Draw.rect(segReg, sx, sy, drawSz, drawSz, (ang + tailWiggle) - 135f);
             }
         }
     }

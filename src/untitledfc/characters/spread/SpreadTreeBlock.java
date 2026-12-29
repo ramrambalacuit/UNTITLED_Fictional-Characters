@@ -36,8 +36,8 @@ public class SpreadTreeBlock extends Block {
     private static final int[] dirX = {-1, 0, 1, -1, 1, -1, 0, 1};
     private static final int[] dirY = {-1, -1, -1, 0, 0, 1, 1, 1};
 
-    public float baseSpreadInterval = 40f;   // Steady nerfed speed (no sizeSlowdown stall!)
-    public float treeSpawnInterval = 310f;   // ~5s tree sprout interval
+    public float baseSpreadInterval = 36f;   // Fixed steady floor spread speed
+    public float treeSpawnInterval = 285f;   // Fixed steady ~4.75s tree sprout
     public float damageInterval = 15f;
     public float neighborDamagePerSec = 95f;
     public float unitAuraRange = 46f;
@@ -46,7 +46,7 @@ public class SpreadTreeBlock extends Block {
 
     public TextureRegion branches1;
     public TextureRegion branches2;
-    public int treeTileSpacing = 6;
+    public int treeTileSpacing = 5;
 
     public static final Effect spreadGrowEffect = new Effect(24f, e -> {
         Draw.color(Color.valueOf("3C2B1A"), Color.valueOf("1b100e"), e.fin());
@@ -113,7 +113,7 @@ public class SpreadTreeBlock extends Block {
 
         if (branches1.found()) {
             float spriteTiles = branches1.width / 32f;
-            treeTileSpacing = Mathf.clamp(Mathf.round(spriteTiles * 0.6f), 4, 9);
+            treeTileSpacing = Mathf.clamp(Mathf.round(spriteTiles * 0.5f), 4, 7);
             uiIcon = branches1;
             fullIcon = branches1;
         }
@@ -140,8 +140,9 @@ public class SpreadTreeBlock extends Block {
             spawnInProgress = 0f;
         }
 
+        // Root radius is ALWAYS bigger than tree spacing so trees never stall!
         public float getSpreadRadiusWorld() {
-            return (5.4f * 8f) * randomScale + 12f;
+            return (treeTileSpacing + 3.5f) * 8f * Math.max(0.85f, randomScale);
         }
 
         @Override
@@ -214,7 +215,6 @@ public class SpreadTreeBlock extends Block {
 
                         Building other = near.build;
                         if (other != null && other != this && other.team != SpreadSystem.SPREAD_TEAM && other.isValid()) {
-                            // Trees infect buildings faster; skip melting turrets/factories so Puppeteer hijacks them!
                             SpreadSystem.addBuildingInfection(other, sec * 1.8f);
                             if (!(other.block instanceof Turret) && !(other instanceof UnitFactoryBuild)) {
                                 if (hitIds.add(other.id)) other.damage(hitDamage);
@@ -231,9 +231,8 @@ public class SpreadTreeBlock extends Block {
                 });
             }
 
-            float beatBoost = SpreadSystem.isBeating ? 1.5f : 1f;
-
-            floorSpreadTimer += delta() * beatBoost;
+            // Fixed steady spread speed (no slowdown/heartbeat passive!)
+            floorSpreadTimer += delta();
             if (floorSpreadTimer >= baseSpreadInterval) {
                 floorSpreadTimer -= baseSpreadInterval;
                 if (!Vars.net.client()) {
@@ -241,7 +240,7 @@ public class SpreadTreeBlock extends Block {
                 }
             }
 
-            spreadTimer += delta() * beatBoost;
+            spreadTimer += delta();
             if (spreadTimer >= treeSpawnInterval) {
                 spreadTimer -= treeSpawnInterval;
                 if (!Vars.net.client()) {
@@ -285,9 +284,9 @@ public class SpreadTreeBlock extends Block {
 
             if (SpreadSystem.normalTrees.size >= SpreadSystem.MAX_NORMAL_TREES) return;
 
-            for (int tries = 0; tries < 6; tries++) {
-                int dx = Mathf.random(-treeTileSpacing - 3, treeTileSpacing + 3);
-                int dy = Mathf.random(-treeTileSpacing - 3, treeTileSpacing + 3);
+            for (int tries = 0; tries < 8; tries++) {
+                int dx = Mathf.random(-treeTileSpacing - 2, treeTileSpacing + 2);
+                int dy = Mathf.random(-treeTileSpacing - 2, treeTileSpacing + 2);
                 if (Math.abs(dx) < treeTileSpacing && Math.abs(dy) < treeTileSpacing) continue;
 
                 Tile dest = Vars.world.tile(tile.x + dx, tile.y + dy);

@@ -1,6 +1,7 @@
 package untitledfc.content;
 
 import mindustry.type.UnitType;
+import untitledfc.characters.erlking.ErlkingUnitType;
 import untitledfc.characters.spread.InfectedDaggerUnitType;
 import untitledfc.characters.spread.InfectedMaceUnitType;
 import untitledfc.characters.spread.SeedlerAirUnitType;
@@ -12,6 +13,7 @@ public class ModUnits {
     public static UnitType seedlerAir;
     public static UnitType infectedDagger;
     public static UnitType infectedMace;
+    public static UnitType erlking;
 
     public static void load() {
         seedler = new SeedlerUnitType("seedler", 4, false);
@@ -19,5 +21,6 @@ public class ModUnits {
         seedlerAir = new SeedlerAirUnitType("seedler-air");
         infectedDagger = new InfectedDaggerUnitType("infected-dagger");
         infectedMace = new InfectedMaceUnitType("infected-mace");
+        erlking = new ErlkingUnitType("erlking");
     }
 }

@@ -20,6 +20,8 @@ public class ModSounds {
     public static Sound swing2D = Sounds.none;
     public static Sound thrust3D = Sounds.none;
 
+    public static Sound dead = Sounds.none;
+
     private static boolean hooked = false;
     private static boolean loaded = false;
 
@@ -43,6 +45,8 @@ public class ModSounds {
         swing1D = loadSound("1swingD");
         swing2D = loadSound("2swingD");
         thrust3D = loadSound("3thrustD");
+
+        dead = loadSound("dead");
     }
 
     private static Sound loadSound(String name) {

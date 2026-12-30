@@ -1,22 +1,22 @@
 package untitledfc.characters.erlking;
 
 import arc.Core;
+import arc.audio.Sound;
 import arc.graphics.g2d.TextureRegion;
 import arc.math.Mathf;
 import arc.struct.IntMap;
 import arc.util.Time;
-import mindustry.entities.Units;
 import mindustry.gen.Groups;
 import mindustry.gen.MechUnit;
 import mindustry.gen.Mechc;
-import mindustry.gen.Teamc;
+import mindustry.gen.Sounds;
 import mindustry.gen.Unit;
 import mindustry.type.UnitType;
-import untitledfc.content.ModStatuses;
+import untitledfc.content.ModSounds;
 
 public class ErlkingUnitType extends UnitType {
-    /** High vision range (in world units; 280 wu = 35 tiles) used to detect enemies and trigger Run mode. */
-    public float viewRange = 280f;
+    /** High vision range (240 wu = 30 tiles) used to detect enemies and enter Run mode. */
+    public float viewRange = 240f;
 
     private final IntMap<ErlkingAnimState> animStates = new IntMap<>();
     private final ErlkingAnimState fallbackState = new ErlkingAnimState();
@@ -31,25 +31,28 @@ public class ErlkingUnitType extends UnitType {
     public TextureRegion armRegion;
     public TextureRegion handRegion;
     public TextureRegion footRegion;
+    public TextureRegion swordRegion;
+
+    public final TextureRegion[] swing1Frames = new TextureRegion[3];
+    public final TextureRegion[] swing2Frames = new TextureRegion[3];
+    public final TextureRegion[] thrustFrames = new TextureRegion[2];
 
     public ErlkingUnitType(String name) {
         super(name);
         constructor = MechUnit::create;
 
-        // Walk speed is base speed; Run mode applies ModStatuses.erlkingRun (1.90x) when an enemy is seen.
         speed = 0.65f;
         hitSize = 14f;
         health = 1200f;
         armor = 6f;
-        rotateSpeed = 4.6f;
-        fogRadius = 35f;
+        rotateSpeed = 5.2f;
+        fogRadius = 30f;
         omniMovement = true;
         faceTarget = true;
-
-        // No weapon or attack range yet (will be added when his weapon & abilities are built).
         canAttack = false;
 
-        // Disable vanilla mech sway/cell/outlines so our layered human rig controls everything
+        // Mute vanilla mech step sound so only footstep-1 / footstep-2 play
+        stepSound = Sounds.none;
         mechSideSway = 0f;
         mechFrontSway = 0f;
         mechStride = 1.6f;
@@ -61,6 +64,7 @@ public class ErlkingUnitType extends UnitType {
     @Override
     public void load() {
         super.load();
+        ModSounds.load();
 
         headRegion = findPart("head");
         upperScarfRegion = findPart("upperScarf");
@@ -71,6 +75,18 @@ public class ErlkingUnitType extends UnitType {
         armRegion = findPart("arm");
         handRegion = findPart("hand");
         footRegion = findPart("foot");
+
+        // Supports either erlking-sword.png or Erlking-sword.png
+        swordRegion = findAny("sword", "Erlking-sword");
+
+        // Supports either 1swing-1.png or erlking-1swing-1.png
+        for (int i = 0; i < 3; i++) {
+            swing1Frames[i] = findAny("1swing-" + (i + 1), "1swing-" + (i + 1));
+            swing2Frames[i] = findAny("2swing-" + (i + 1), "2swing-" + (i + 1));
+        }
+        for (int i = 0; i < 2; i++) {
+            thrustFrames[i] = findAny("thrust-" + (i + 1), "thrust-" + (i + 1));
+        }
 
         if (missing(region)) region = bodyRegion;
         if (missing(previewRegion)) previewRegion = headRegion;
@@ -94,6 +110,20 @@ public class ErlkingUnitType extends UnitType {
         return Core.atlas.find(name + "-" + suffix);
     }
 
+    private TextureRegion findAny(String unitSuffix, String rawName) {
+        TextureRegion r = Core.atlas.find(name + "-" + unitSuffix);
+        if (r != null && r.found()) return r;
+
+        String modPrefix = name.endsWith("-erlking")
+                ? name.substring(0, name.length() - "erlking".length())
+                : "";
+        if (!modPrefix.isEmpty()) {
+            r = Core.atlas.find(modPrefix + rawName);
+            if (r != null && r.found()) return r;
+        }
+        return Core.atlas.find(rawName);
+    }
+
     private static boolean missing(TextureRegion region) {
         return region == null || !region.found();
     }
@@ -111,54 +141,68 @@ public class ErlkingUnitType extends UnitType {
 
         float dt = Math.max(Time.delta, 0.001f);
 
-        // Scan for enemies within high viewRange every ~6 ticks (0.1s)
-        state.targetCheckTimer -= dt;
-        if (state.targetCheckTimer <= 0f) {
-            state.targetCheckTimer = 6f;
-            Teamc seenEnemy = Units.closestTarget(
-                    unit.team,
-                    unit.x,
-                    unit.y,
-                    viewRange,
-                    u -> u.checkTarget(targetAir, targetGround),
-                    t -> targetGround
-            );
-            state.isRunning = seenEnemy != null;
-        }
+        // Combat, Run mode, circling, dashes, and 3-hit M1 combo
+        ErlkingCombat.update(this, unit, state, dt);
 
-        // Apply/refresh sprint status only while an enemy is spotted
-        if (state.isRunning && ModStatuses.erlkingRun != null) {
-            unit.apply(ModStatuses.erlkingRun, 8f);
-        }
-        state.runBlend = Mathf.lerpDelta(state.runBlend, state.isRunning ? 1f : 0f, 0.14f);
-
-        // Normalize movement activity against walk speed (smoothly handles walk & run)
+        // Project velocity into Forward / Right directions for 4-way walk/run animation
         float maxWalkSpd = Math.max(speed, 0.01f);
-        float speedRatio = Mathf.clamp(unit.vel.len() / maxWalkSpd, 0f, 1.4f);
+        float velLen = unit.vel.len();
+        float speedRatio = Mathf.clamp(velLen / maxWalkSpd, 0f, 1.4f);
         state.moveBlend = Mathf.lerpDelta(state.moveBlend, Mathf.clamp(speedRatio, 0f, 1f), 0.16f);
 
-        // Angular turn speed of the upper body
+        if (velLen > 0.06f) {
+            float fCos = Mathf.cosDeg(unit.rotation);
+            float fSin = Mathf.sinDeg(unit.rotation);
+            float rawFwd = (unit.vel.x * fCos + unit.vel.y * fSin) / velLen;
+            float rawRgt = (unit.vel.x * fSin - unit.vel.y * fCos) / velLen;
+            state.dirForward = Mathf.lerpDelta(state.dirForward, rawFwd, 0.22f);
+            state.dirRight = Mathf.lerpDelta(state.dirRight, rawRgt, 0.22f);
+        } else {
+            state.dirForward = Mathf.lerpDelta(state.dirForward, 1f, 0.08f);
+            state.dirRight = Mathf.lerpDelta(state.dirRight, 0f, 0.12f);
+        }
+
+        // Human-paced 4-beat gait clock (~1.55 steps/sec walk, ~2.65 steps/sec run)
+        if (state.moveBlend > 0.12f) {
+            float prevPhase = state.gaitPhase;
+            float stepRate = Mathf.lerp(0.0255f, 0.044f, state.runBlend) * state.moveBlend;
+            state.gaitPhase = Mathf.mod(state.gaitPhase + stepRate * dt, 2f);
+
+            // Trigger alternating footstep-1 / footstep-2 on Contact (0.0 or 1.0)
+            boolean crossedRightContact = state.gaitPhase < prevPhase;
+            boolean crossedLeftContact = prevPhase < 1f && state.gaitPhase >= 1f;
+            if ((crossedRightContact || crossedLeftContact) && state.moveBlend > 0.25f) {
+                state.footstepToggle = 1 - state.footstepToggle;
+                Sound stepSfx = state.footstepToggle == 0 ? ModSounds.footstep1 : ModSounds.footstep2;
+                if (stepSfx != Sounds.none) {
+                    stepSfx.at(unit.x, unit.y, Mathf.random(0.94f, 1.06f), 0.72f);
+                }
+            }
+        } else {
+            // Settle smoothly to neutral standing pose when stopped
+            float nearestNeutral = state.gaitPhase < 1f ? 0.5f : 1.5f;
+            state.gaitPhase = Mathf.lerpDelta(state.gaitPhase, nearestNeutral, 0.14f);
+        }
+
+        // Upper body turn velocity & head stabilization lag
         float dRot = signedAngleDiff(unit.rotation, state.prevBodyRot);
         state.prevBodyRot = unit.rotation;
         float instTurnVel = dRot / dt;
         state.turnVel = Mathf.lerpDelta(state.turnVel, instTurnVel, 0.22f);
+        state.headLag = Mathf.clamp(Mathf.lerpDelta(state.headLag, -state.turnVel * 1.8f, 0.18f), -13f, 13f);
 
-        // Head lags slightly behind sudden torso turns, then catches up
-        state.headLag = Mathf.clamp(Mathf.lerpDelta(state.headLag, -state.turnVel * 2.0f, 0.18f), -14f, 14f);
-
-        // Velocity projected onto facing (forward) and right (sideways) axes
+        // Scarf cloth spring physics
         float fCos = Mathf.cosDeg(unit.rotation);
         float fSin = Mathf.sinDeg(unit.rotation);
         float forwardVel = (unit.vel.x * fCos + unit.vel.y * fSin) / maxWalkSpd;
         float sideVel = (unit.vel.x * fSin - unit.vel.y * fCos) / maxWalkSpd;
 
-        // Cloth spring-damper for upperScarf-tail (stronger trail & whip during run)
-        float targetTailAngle = Mathf.clamp(-state.turnVel * 5.0f - sideVel * 14f, -32f, 32f);
+        float targetTailAngle = Mathf.clamp(-state.turnVel * 4.5f - sideVel * 14f, -32f, 32f);
         float springForce = (targetTailAngle - state.tailAngle) * 0.065f;
         state.tailVel = (state.tailVel + springForce * dt) * (float) Math.pow(0.84, dt);
         state.tailAngle = Mathf.clamp(state.tailAngle + state.tailVel * dt, -36f, 36f);
 
-        float targetTrail = Mathf.clamp(forwardVel * (0.65f + 0.35f * state.runBlend), -0.35f, 1.45f);
+        float targetTrail = Mathf.clamp(forwardVel * (0.55f + 0.35f * state.runBlend), -0.35f, 1.35f);
         state.tailTrail = Mathf.lerpDelta(state.tailTrail, targetTrail, 0.15f);
 
         // Periodic cleanup of removed units

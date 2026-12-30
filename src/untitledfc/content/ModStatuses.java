@@ -7,6 +7,7 @@ import mindustry.type.StatusEffect;
 public class ModStatuses {
     public static StatusEffect spreadCorruption;
     public static StatusEffect spreadRootTrap;
+    public static StatusEffect erlkingRun;
 
     public static void load() {
         spreadCorruption = new StatusEffect("spread-corruption") {{
@@ -26,6 +27,16 @@ public class ModStatuses {
             reloadMultiplier = 0.40f;
             damage = 0f;
             color = Color.valueOf("240404");
+            effect = Fx.none;
+        }};
+
+        // Hidden sprint boost for Erlking Heathcliff when an enemy is within viewRange.
+        erlkingRun = new StatusEffect("erlking-run") {{
+            localizedName = "Wild Hunt Pursuit";
+            show = false;
+            speedMultiplier = 1.90f;
+            damage = 0f;
+            color = Color.clear;
             effect = Fx.none;
         }};
     }

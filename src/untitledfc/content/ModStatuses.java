@@ -8,6 +8,7 @@ public class ModStatuses {
     public static StatusEffect spreadCorruption;
     public static StatusEffect spreadRootTrap;
     public static StatusEffect erlkingRun;
+    public static StatusEffect erlkingMicroStun;
 
     public static void load() {
         spreadCorruption = new StatusEffect("spread-corruption") {{
@@ -19,7 +20,6 @@ public class ModStatuses {
             effect = Fx.none;
         }};
 
-        // Root Tangle Pin: cannot move, 40% fire rate, 0 pin damage.
         spreadRootTrap = new StatusEffect("spread-root-trap") {{
             localizedName = "Root Tangle";
             show = false;
@@ -33,9 +33,20 @@ public class ModStatuses {
         erlkingRun = new StatusEffect("erlking-run") {{
             localizedName = "Wild Hunt Pursuit";
             show = false;
-            speedMultiplier = 1.85f;
+            speedMultiplier = 1.95f;
             damage = 0f;
             color = Color.clear;
+            effect = Fx.none;
+        }};
+
+        erlkingMicroStun = new StatusEffect("erlking-micro-stun") {{
+            localizedName = "Stagger";
+            show = false;
+            speedMultiplier = 0.001f;
+            reloadMultiplier = 0.001f;
+            disarm = true;
+            damage = 0f;
+            color = Color.valueOf("D92332");
             effect = Fx.none;
         }};
     }

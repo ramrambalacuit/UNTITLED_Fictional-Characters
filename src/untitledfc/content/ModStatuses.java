@@ -9,6 +9,7 @@ public class ModStatuses {
     public static StatusEffect spreadRootTrap;
     public static StatusEffect erlkingRun;
     public static StatusEffect erlkingMicroStun;
+    public static StatusEffect erlkingSlow;
 
     public static void load() {
         spreadCorruption = new StatusEffect("spread-corruption") {{
@@ -33,7 +34,7 @@ public class ModStatuses {
         erlkingRun = new StatusEffect("erlking-run") {{
             localizedName = "Wild Hunt Pursuit";
             show = false;
-            speedMultiplier = 1.95f;
+            speedMultiplier = 1.55f;
             damage = 0f;
             color = Color.clear;
             effect = Fx.none;
@@ -47,6 +48,15 @@ public class ModStatuses {
             disarm = true;
             damage = 0f;
             color = Color.valueOf("D92332");
+            effect = Fx.none;
+        }};
+
+        erlkingSlow = new StatusEffect("erlking-slow") {{
+            localizedName = "Lacerated";
+            show = false;
+            speedMultiplier = 0.55f;
+            damage = 0f;
+            color = Color.valueOf("7A1118");
             effect = Fx.none;
         }};
     }

@@ -125,7 +125,7 @@ public final class ErlkingCombat {
 
     private static Teamc findMeleeTarget(ErlkingUnitType type, Unit unit) {
         if (unit.controller() instanceof ErlkingAI ai) {
-            Teamc preferred = ai.attackTarget != null ? ai.attackTarget : ai.target;
+            Teamc preferred = ai.activeTarget();
             if (preferred != null && withinReach(unit, preferred, MELEE_RANGE + 14f)) {
                 return preferred;
             }

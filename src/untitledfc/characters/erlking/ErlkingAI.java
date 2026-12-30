@@ -1,6 +1,5 @@
 package untitledfc.characters.erlking;
 
-import arc.math.Angles;
 import arc.math.Mathf;
 import arc.math.geom.Geometry;
 import arc.math.geom.Point2;
@@ -9,8 +8,10 @@ import arc.util.Time;
 import arc.util.Tmp;
 import mindustry.ai.Pathfinder;
 import mindustry.ai.types.CommandAI;
+import mindustry.core.World;
 import mindustry.entities.Units;
 import mindustry.gen.Building;
+import mindustry.gen.Healthc;
 import mindustry.gen.Teamc;
 import mindustry.world.Tile;
 
@@ -28,6 +29,10 @@ public class ErlkingAI extends CommandAI {
     private static final float APPROACH_DASH_MAX = 115f;
 
     private final Vec2 destScratch = new Vec2();
+
+    public Teamc activeTarget() {
+        return attackTarget != null ? attackTarget : target;
+    }
 
     @Override
     public void updateTargeting() {
@@ -72,14 +77,13 @@ public class ErlkingAI extends CommandAI {
         updateTargeting();
 
         if (commandQueue.any()) {
-            commandQueue.removeAll(e -> e instanceof mindustry.gen.Healthc h && !h.isValid());
+            commandQueue.removeAll(e -> e instanceof Healthc h && !h.isValid());
         }
 
         ErlkingAnimState state = unit.type instanceof ErlkingUnitType e ? e.getState(unit) : null;
         float dt = Math.max(Time.delta, 0.001f);
 
-        // Active enemy target = attackTarget (RTS command) or close/spotted combat target
-        Teamc combatTarget = attackTarget != null ? attackTarget : target;
+        Teamc combatTarget = activeTarget();
         if (state != null) {
             state.isRunning = combatTarget != null;
         }
@@ -122,7 +126,7 @@ public class ErlkingAI extends CommandAI {
         if (unit.team.isAI()) {
             Building core = unit.closestEnemyCore();
             if (core != null) {
-                pathfind(Pathfinder.fieldCore, true, true);
+                pathfind(Pathfinder.fieldCore);
                 faceMovement();
             }
         }
@@ -149,7 +153,6 @@ public class ErlkingAI extends CommandAI {
                 });
 
         if (blocked || dist > APPROACH_DASH_MAX + 24f) {
-            // Pathfind cleanly around walls until close and clear
             var res = controlPath.getPathPosition(unit, destScratch, destScratch);
             if (res.move) {
                 unit.movePref(Tmp.v1.trns(unit.angleTo(res.dest), unit.speed()));
@@ -181,16 +184,12 @@ public class ErlkingAI extends CommandAI {
         float spd = unit.speed();
         float moveAngle;
         if (state.attackActive) {
-            // Keep tight pressure while swinging
             moveAngle = angleTo + state.circleDir * 42f;
         } else if (dist > CIRCLE_DISTANCE + 10f) {
-            // Approach with slight random lateral weave
             moveAngle = angleTo + state.circleDir * 24f;
         } else if (dist < CIRCLE_DISTANCE - 8f && (state.comboCooldown > 0f || state.pauseTimer > 0f)) {
-            // Slight space back + random strafe during 1s pause / 3.5s cooldown
             moveAngle = angleTo + 180f - state.circleDir * 45f;
         } else {
-            // Pure random left/right circle around enemy
             moveAngle = angleTo + state.circleDir * 85f;
         }
 

@@ -1,7 +1,11 @@
 package untitledfc.content;
 
+import arc.Core;
+import arc.Events;
 import arc.audio.Sound;
+import arc.util.Log;
 import mindustry.Vars;
+import mindustry.game.EventType.ClientLoadEvent;
 import mindustry.gen.Sounds;
 
 public class ModSounds {
@@ -16,10 +20,17 @@ public class ModSounds {
     public static Sound swing2D = Sounds.none;
     public static Sound thrust3D = Sounds.none;
 
+    private static boolean hooked = false;
     private static boolean loaded = false;
 
+    public static void init() {
+        if (hooked || Vars.headless) return;
+        hooked = true;
+        Events.on(ClientLoadEvent.class, e -> load());
+    }
+
     public static void load() {
-        if (loaded) return;
+        if (loaded || Vars.headless) return;
         loaded = true;
 
         footstep1 = loadSound("footstep-1");
@@ -35,12 +46,25 @@ public class ModSounds {
     }
 
     private static Sound loadSound(String name) {
-        if (Vars.headless || Vars.tree == null) return Sounds.none;
+        if (Vars.headless) return Sounds.none;
         try {
-            Sound s = Vars.tree.loadSound(name);
-            return s != null ? s : Sounds.none;
-        } catch (Throwable ignored) {
-            return Sounds.none;
+            String[] candidates = {
+                    "sounds/" + name + ".ogg",
+                    "sounds/" + name + ".mp3",
+                    "sounds/" + name + ".wav",
+                    name + ".ogg"
+            };
+            for (String path : candidates) {
+                Sound existing = Core.assets.getOrNull(path, Sound.class);
+                if (existing != null) return existing;
+            }
+            if (Vars.tree != null) {
+                Sound s = Vars.tree.loadSound(name);
+                if (s != null) return s;
+            }
+        } catch (Throwable t) {
+            Log.warn("[Erlking] Failed to load sound '@': @", name, t.getMessage());
         }
+        return Sounds.none;
     }
 }

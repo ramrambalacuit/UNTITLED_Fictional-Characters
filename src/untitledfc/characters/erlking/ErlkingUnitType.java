@@ -5,7 +5,6 @@ import arc.graphics.g2d.TextureRegion;
 import arc.math.Mathf;
 import arc.struct.IntMap;
 import arc.util.Time;
-import mindustry.Vars;
 import mindustry.entities.Units;
 import mindustry.gen.Groups;
 import mindustry.gen.MechUnit;
@@ -19,7 +18,6 @@ public class ErlkingUnitType extends UnitType {
     /** High vision range (in world units; 280 wu = 35 tiles) used to detect enemies and trigger Run mode. */
     public float viewRange = 280f;
 
-    private final String spritePrefix;
     private final IntMap<ErlkingAnimState> animStates = new IntMap<>();
     private final ErlkingAnimState fallbackState = new ErlkingAnimState();
     private int cleanupTick = 0;
@@ -36,7 +34,6 @@ public class ErlkingUnitType extends UnitType {
 
     public ErlkingUnitType(String name) {
         super(name);
-        spritePrefix = Vars.content.transformName("erlking");
         constructor = MechUnit::create;
 
         // Walk speed is base speed; Run mode applies ModStatuses.erlkingRun (1.90x) when an enemy is seen.
@@ -75,25 +72,30 @@ public class ErlkingUnitType extends UnitType {
         handRegion = findPart("hand");
         footRegion = findPart("foot");
 
-        if (!region.found()) region = bodyRegion;
-        if (!previewRegion.found()) previewRegion = headRegion;
-        if (!fullIcon.found()) fullIcon = headRegion;
-        if (!uiIcon.found()) uiIcon = headRegion;
+        if (missing(region)) region = bodyRegion;
+        if (missing(previewRegion)) previewRegion = headRegion;
+        if (missing(fullIcon)) fullIcon = headRegion;
+        if (missing(uiIcon)) uiIcon = headRegion;
     }
 
     @Override
     public void loadIcon() {
         super.loadIcon();
-        if (!uiIcon.found()) {
-            uiIcon = Core.atlas.find(spritePrefix + "-head");
+
+        if (missing(uiIcon)) {
+            uiIcon = Core.atlas.find(name + "-head");
         }
-        if (!fullIcon.found()) {
+        if (missing(fullIcon)) {
             fullIcon = uiIcon;
         }
     }
 
     private TextureRegion findPart(String suffix) {
-        return Core.atlas.find(spritePrefix + "-" + suffix);
+        return Core.atlas.find(name + "-" + suffix);
+    }
+
+    private static boolean missing(TextureRegion region) {
+        return region == null || !region.found();
     }
 
     @Override

@@ -1793,12 +1793,18 @@ public class SpreadSystem {
         return infectTileInternal(tile, initialCorruption, playSound, graceSec, false);
     }
 
+    /** Roots may clear boulders/props, trees and pines. Rock walls (StaticWall) are never erased. */
+    private static boolean canRootsErase(Block b) {
+        if (b instanceof mindustry.world.blocks.environment.StaticTree) return true;
+        if (b instanceof mindustry.world.blocks.environment.StaticWall) return false;
+        return b instanceof Prop || (!b.solid && b.breakable);
+    }
+
     private static boolean infectTileInternal(Tile tile, float initialCorruption, boolean playSound, float graceSec, boolean ignoreCap) {
         if (tile == null || tile.floor() == null || !tile.floor().placeableOn || tile.isDeep()) return false;
         if (!ignoreCap && infectedCount >= MAX_INFECTED_FLOORS) return false;
 
-        if (!Vars.net.client() && tile.block() != Blocks.air && tile.build == null
-            && (tile.block() instanceof Prop || (!tile.block().solid && tile.block().breakable))) {
+        if (!Vars.net.client() && tile.block() != Blocks.air && tile.build == null && canRootsErase(tile.block())) {
             tile.setBlock(Blocks.air);
         }
 
@@ -2142,11 +2148,11 @@ public class SpreadSystem {
         float wy = tile.worldy();
         for (int i = 0; i < normalTrees.size; i++) {
             SpreadTreeBuild t = normalTrees.get(i);
-            if (t != null && t.isValid() && Mathf.within(wx, wy, t.x, t.y, 6.0f * 8f)) return true;
+            if (t != null && t.isValid() && Mathf.within(wx, wy, t.x, t.y, Math.max(6.0f * 8f, t.getSpreadRadiusWorld()))) return true;
         }
         for (int i = 0; i < mainTrees.size; i++) {
             SpreadMainTreeBuild m = mainTrees.get(i);
-            if (m != null && m.isValid() && Mathf.within(wx, wy, m.x, m.y, 10.0f * 8f)) return true;
+            if (m != null && m.isValid() && Mathf.within(wx, wy, m.x, m.y, Math.max(10.0f * 8f, m.getSpreadRadiusWorld()))) return true;
         }
         for (int i = 0; i < husks.size; i++) {
             InfectedHuskBuild h = husks.get(i);

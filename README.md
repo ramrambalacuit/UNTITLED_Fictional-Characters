@@ -6,7 +6,7 @@ Built in **100% Java** for **Mindustry v8 (Build 160+)**, and tested for both mo
 
 ## What's inside?
 * :Nosoi (Rochas313 ARG) 
- :Erlking Heathcliff (Limbus Company) *
+ :Wildhunt Heathcliff (Limbus Company) *
 
 ## How to install
 1. Go to the **Releases** page (or **Actions** tab for test builds) and download the `.jar` file.

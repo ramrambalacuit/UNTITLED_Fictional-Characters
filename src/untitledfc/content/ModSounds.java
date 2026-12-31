@@ -20,6 +20,14 @@ public class ModSounds {
     public static Sound swing2D = Sounds.none;
     public static Sound thrust3D = Sounds.none;
 
+    public static Sound grunt1 = Sounds.none;
+    public static Sound grunt2 = Sounds.none;
+    public static Sound grunt3 = Sounds.none;
+    public static Sound thrust3Windup = Sounds.none;
+
+    public static Sound behead1 = Sounds.none;
+    public static Sound behead2 = Sounds.none;
+
     public static Sound dead = Sounds.none;
 
     private static boolean hooked = false;
@@ -46,6 +54,14 @@ public class ModSounds {
         swing2D = loadSound("2swingD");
         thrust3D = loadSound("3thrustD");
 
+        grunt1 = loadSound("1grunt");
+        grunt2 = loadSound("2grunt");
+        grunt3 = loadSound("3grunt");
+        thrust3Windup = loadSound("3thrust-windup");
+
+        behead1 = loadSound("behead-1");
+        behead2 = loadSound("behead-2");
+
         dead = loadSound("dead");
     }
 
@@ -67,7 +83,7 @@ public class ModSounds {
                 if (s != null) return s;
             }
         } catch (Throwable t) {
-            Log.warn("[Erlking] Failed to load sound '@': @", name, t.getMessage());
+            Log.warn("[WildHunt] Failed to load sound '@': @", name, t.getMessage());
         }
         return Sounds.none;
     }

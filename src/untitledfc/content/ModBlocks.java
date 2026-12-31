@@ -1,8 +1,10 @@
 package untitledfc.content;
 
 import mindustry.world.Block;
+import untitledfc.characters.spread.DormantSeedBlock;
 import untitledfc.characters.spread.HealRootBlock;
 import untitledfc.characters.spread.InfectedHuskWall;
+import untitledfc.characters.spread.PurifierDomeBlock;
 import untitledfc.characters.spread.SeedPodBlock;
 import untitledfc.characters.spread.SpreadFloorBlock;
 import untitledfc.characters.spread.SpreadMainTreeBlock;
@@ -14,6 +16,8 @@ public class ModBlocks {
     public static SpreadFloorBlock spreadFloor;
     public static Block spreadTree;
     public static Block spreadMainTree;
+    public static Block dormantSeed;
+    public static Block purifierDome;
     public static Block spreadTurret1;
     public static Block seedPod;
     public static Block trapRoot;
@@ -28,6 +32,8 @@ public class ModBlocks {
         spreadFloor = new SpreadFloorBlock("spread-floor");
         spreadTree = new SpreadTreeBlock("spread-tree");
         spreadMainTree = new SpreadMainTreeBlock("spread-main-tree");
+        dormantSeed = new DormantSeedBlock("dormant-seed");
+        purifierDome = new PurifierDomeBlock("purifier-dome");
         spreadTurret1 = new SpreadTurretBlock("spread-turret1");
         seedPod = new SeedPodBlock("seed-pod");
         trapRoot = new TrapRootBlock("trap-root");

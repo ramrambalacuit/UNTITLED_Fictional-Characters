@@ -49,8 +49,8 @@ public final class ErlkingCombat {
     });
 
     public static final Effect bloodDeath = new Effect(75f, e -> {
-        // Dark crimson blood puddle expanding underneath
-        Draw.z(Layer.decal);
+        // Dark crimson blood puddle expanding on the ground
+        Draw.z(Layer.scorch);
         Draw.color(Color.valueOf("4A070B"), Color.valueOf("240204"), e.fin());
         Draw.alpha(0.85f * (1f - e.fin() * 0.65f));
         Angles.randLenVectors(e.id + 1, 5, 10f * e.finpow(), (x, y) -> {

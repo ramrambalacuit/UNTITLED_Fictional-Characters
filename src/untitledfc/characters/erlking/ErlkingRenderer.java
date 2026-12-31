@@ -9,8 +9,7 @@ import arc.util.Time;
 import mindustry.gen.Unit;
 
 /**
- * Renders Erlking Heathcliff's 9 body layers + scaled greatsword (under hand) + animated swing smears.
- * Uses smooth visual rotation (no turn jitter) and gentle wind-pulled cape physics on upperScarf-tail.
+ * Renders Erlking Heathcliff's 9 body layers + scaled greatsword (under hand) + blade-aligned smears.
  */
 public final class ErlkingRenderer {
     private static final float SHOULDER_X = 2.00f;
@@ -27,7 +26,7 @@ public final class ErlkingRenderer {
 
     private static final float SWORD_SCALE = 0.68f;
     private static final float SWORD_GRIP_OFFSET = 7.20f;
-    private static final float SMEAR_SCALE = 0.90f;
+    private static final float SMEAR_SCALE = 1.05f;
 
     private static final Color tmpColor = new Color();
 
@@ -39,16 +38,12 @@ public final class ErlkingRenderer {
         float run = state.runBlend;
         float atk = state.attackBlend;
 
-        // Smoothed visual rotation keeps sword & body steady when turning
         float bodyRot = state.rotInitialized ? state.smoothBodyRot : unit.rotation;
-
-        // 4-beat phase in [0, 2)
         float phase = state.gaitPhase;
         float rightStepSin = Mathf.sin(phase * Mathf.PI);
 
-        // Calm, human-weight scale bob (lowest at Down, highest at Passing)
         float bobWave = -Mathf.cos(phase * Mathf.PI * 2f - 0.55f) * move;
-        float bodyScaleBob = 1f + bobWave * Mathf.lerp(0.018f, 0.030f, run);
+        float bodyScaleBob = 1f + bobWave * Mathf.lerp(0.016f, 0.028f, run);
 
         float breath = Mathf.sin(Time.time * 0.045f + (unit.id % 17) * 0.4f);
         float idleSway = Mathf.sin(Time.time * 0.025f + unit.id) * (1f - move) * (1f - atk);
@@ -56,16 +51,15 @@ public final class ErlkingRenderer {
         float fwd = state.dirForward;
         float rgt = state.dirRight;
 
-        // Smooth upper-body twist & lean
         float swingBodyTwist = computeAttackTorsoTwist(state) * atk;
-        float walkTwist = (-rightStepSin * Mathf.lerp(3.2f, 5.5f, run) * move) + (rgt * 4.0f * move) + idleSway * 0.8f;
+        float walkTwist = (-rightStepSin * Mathf.lerp(3.0f, 5.2f, run) * move) + (rgt * 4.0f * move) + idleSway * 0.8f;
         float torsoTwist = Mathf.lerp(walkTwist, swingBodyTwist, atk);
 
-        float weightShiftX = (-rightStepSin * Mathf.lerp(0.18f, 0.28f, run) + rgt * 0.20f) * move * (1f - atk * 0.6f);
-        float walkLeanY = (fwd * Mathf.lerp(0.18f, 0.45f, run)) * move + breath * 0.04f;
+        float weightShiftX = (-rightStepSin * Mathf.lerp(0.16f, 0.25f, run) + rgt * 0.18f) * move * (1f - atk * 0.6f);
+        float walkLeanY = (fwd * Mathf.lerp(0.16f, 0.42f, run)) * move + breath * 0.04f;
         float torsoShiftY = walkLeanY + computeAttackTorsoLean(state) * atk;
 
-        // 1. FOOT (4-beat cycle + 4 directions + Mindustry height squash)
+        // 1. FOOT
         drawFeet(type, unit, bodyRot, phase, fwd, rgt, move, run);
 
         // Compute hands & greatsword geometry
@@ -79,7 +73,7 @@ public final class ErlkingRenderer {
         drawHandAt(type.handRegion, unit, bodyRot, limbs.rightHandX, limbs.rightHandY, limbs.rightHandRot, bodyScaleBob, false);
         drawHandAt(type.handRegion, unit, bodyRot, limbs.leftHandX, limbs.leftHandY, limbs.leftHandRot, bodyScaleBob, true);
 
-        // 4. ARM (connected shoulder -> hand)
+        // 4. ARM
         drawConnectedArm(type.armRegion, unit, bodyRot,
                 SHOULDER_X + weightShiftX * 0.6f, SHOULDER_Y + torsoShiftY,
                 limbs.rightHandX, limbs.rightHandY, bodyScaleBob, false);
@@ -94,7 +88,7 @@ public final class ErlkingRenderer {
                 0f, 0f, torsoTwist, bodyScaleBob, bodyScaleBob, false);
 
         // 6. SHOULDER
-        float downDip = -Mathf.sin(phase * Mathf.PI * 2f) * 0.10f * move;
+        float downDip = -Mathf.sin(phase * Mathf.PI * 2f) * 0.09f * move;
         drawPart(type.shoulderRegion, unit.x, unit.y, bodyRot,
                 weightShiftX + breath * 0.03f, torsoShiftY + downDip,
                 SHOULDER_X, SHOULDER_Y, torsoTwist + limbs.rightArmDrive * 0.20f, bodyScaleBob, bodyScaleBob, false);
@@ -103,12 +97,12 @@ public final class ErlkingRenderer {
                 SHOULDER_X, SHOULDER_Y, -(torsoTwist + limbs.leftArmDrive * 0.20f), bodyScaleBob, bodyScaleBob, true);
 
         // 7. LOWERSCARF
-        float hipTwist = -torsoTwist * 0.50f + rightStepSin * 3.5f * move + rgt * 5.0f * move;
+        float hipTwist = -torsoTwist * 0.50f + rightStepSin * 3.2f * move + rgt * 4.5f * move;
         drawPart(type.lowerScarfRegion, unit.x, unit.y, bodyRot,
                 weightShiftX * 1.1f, torsoShiftY * 0.6f,
                 0f, 0f, hipTwist, bodyScaleBob, bodyScaleBob, false);
 
-        // 8. UPPERSCARF TAIL (smooth cape pulled by wind & momentum — no rattlesnake shaking!)
+        // 8. UPPERSCARF TAIL (smooth wind-pulled cape)
         float windSlow = Mathf.sin(Time.time * 0.024f + unit.id * 0.7f) * (3.2f + 2.8f * move);
         float windDetail = Mathf.sin(Time.time * 0.013f - unit.id * 0.3f) * (1.8f + 1.5f * run * move);
         float capeRot = torsoTwist * 0.25f + state.capeAngle + windSlow + windDetail;
@@ -130,7 +124,7 @@ public final class ErlkingRenderer {
                 weightShiftX * 0.4f, torsoShiftY * 0.55f,
                 0f, 0f, headTwist, headBob, headBob, false);
 
-        // 11. SWING SMEAR VFX
+        // 11. SWING SMEARS (aligned directly to sword swing arc!)
         drawSwingSmear(type, unit, state);
 
         Draw.reset();
@@ -149,7 +143,7 @@ public final class ErlkingRenderer {
         float len = Mathf.len(fwd, rgt);
         float dirX = len > 0.05f ? rgt / len : 0f;
         float dirY = len > 0.05f ? fwd / len : 1f;
-        float strideDist = Mathf.lerp(1.00f, 1.45f, run) * move;
+        float strideDist = Mathf.lerp(0.95f, 1.38f, run) * move;
 
         if (rightAmt <= leftAmt) {
             drawSingleFoot(type, unit, bodyRot, dirX, dirY, rightAmt * strideDist, rightSquash, move, false);
@@ -163,7 +157,7 @@ public final class ErlkingRenderer {
     private static void drawSingleFoot(ErlkingUnitType type, Unit unit, float bodyRot,
                                        float dirX, float dirY, float stepOffset, float ySquash,
                                        float move, boolean mirrorLeft) {
-        float backAmount = Mathf.clamp(-stepOffset / 1.45f, 0f, 1f);
+        float backAmount = Mathf.clamp(-stepOffset / 1.38f, 0f, 1f);
         type.applyColor(unit);
         Draw.color(tmpColor.set(Draw.getColor()).lerp(type.mechLegColor, backAmount * 0.50f));
 
@@ -175,9 +169,7 @@ public final class ErlkingRenderer {
     }
 
     private static float footStrideCurve(float p) {
-        if (p < 0.50f) {
-            return 1f - (p / 0.50f) * 2f;
-        }
+        if (p < 0.50f) return 1f - (p / 0.50f) * 2f;
         return -Mathf.cos(((p - 0.50f) / 0.50f) * Mathf.PI);
     }
 
@@ -193,7 +185,7 @@ public final class ErlkingRenderer {
                                                      float atk, float breath, float torsoTwist) {
         PoseLimbs out = new PoseLimbs();
 
-        float armFwdAmp = Mathf.lerp(0.55f, 1.15f, run) * move;
+        float armFwdAmp = Mathf.lerp(0.55f, 1.10f, run) * move;
         float leftWalkX = -HAND_REST_X + rgt * 0.20f * move;
         float leftWalkY = HAND_REST_Y + rightStepSin * armFwdAmp + breath * 0.06f;
 
@@ -204,7 +196,7 @@ public final class ErlkingRenderer {
         if (fwd < -0.25f) {
             carryAngle = Mathf.lerp(carryAngle, -55f, Math.min(1f, -fwd));
         }
-        float walkSwordAngle = carryAngle - rightStepSin * 4.5f * move + torsoTwist * 0.35f;
+        float walkSwordAngle = carryAngle - rightStepSin * 4.2f * move + torsoTwist * 0.35f;
 
         if (atk <= 0.01f) {
             out.rightHandX = rightWalkX;
@@ -215,7 +207,6 @@ public final class ErlkingRenderer {
             out.rightArmDrive = -rightStepSin * 9f * move;
             out.leftArmDrive = rightStepSin * 9f * move;
         } else {
-            // Smooth 1.5s M1 swing / thrust two-handed geometry
             float p = state.attackActive ? Mathf.clamp(state.attackPhase, 0f, 1f) : 0.85f;
             float atkGripX;
             float atkGripY;
@@ -232,14 +223,13 @@ public final class ErlkingRenderer {
                 atkGripX = Mathf.lerp(-1.2f, 1.3f, t);
                 atkGripY = 2.45f + Mathf.sin(t * Mathf.PI) * 1.05f;
             } else {
-                // 3thrust: 0..0.36 slow coil back -> 0.36..0.65 fast forward thrust -> 0.65..1.0 recover
-                if (p < 0.36f) {
-                    float coil = p / 0.36f;
+                if (p < 0.35f) {
+                    float coil = p / 0.35f;
                     atkBladeAngle = Mathf.lerp(-16f, 0f, coil);
                     atkGripX = Mathf.lerp(0.8f, 0.45f, coil);
                     atkGripY = Mathf.lerp(2.0f, 0.60f, coil);
                 } else if (p < 0.65f) {
-                    float lunge = Mathf.pow((p - 0.36f) / 0.29f, 0.45f);
+                    float lunge = Mathf.pow((p - 0.35f) / 0.30f, 0.45f);
                     atkBladeAngle = 0f;
                     atkGripX = Mathf.lerp(0.45f, 0.15f, lunge);
                     atkGripY = Mathf.lerp(0.60f, 4.45f, lunge);
@@ -277,16 +267,12 @@ public final class ErlkingRenderer {
     }
 
     private static float smoothSlashEase(float p) {
-        // 0..0.34 calm wind-up -> 0.34..0.68 crisp slash -> 0.68..1.0 follow-through
-        if (p < 0.34f) {
-            return (p / 0.34f) * 0.12f;
-        }
+        if (p < 0.30f) return (p / 0.30f) * 0.10f;
         if (p < 0.68f) {
-            float t = (p - 0.34f) / 0.34f;
-            return 0.12f + 0.78f * (1f - Mathf.pow(1f - t, 2.6f));
+            float t = (p - 0.30f) / 0.38f;
+            return 0.10f + 0.80f * (1f - Mathf.pow(1f - t, 2.6f));
         }
-        float tail = (p - 0.68f) / 0.32f;
-        return 0.90f + 0.10f * tail;
+        return 0.90f + 0.10f * ((p - 0.68f) / 0.32f);
     }
 
     private static float computeAttackTorsoTwist(ErlkingAnimState state) {
@@ -295,7 +281,7 @@ public final class ErlkingRenderer {
         return switch (state.comboStep) {
             case 1 -> Mathf.lerp(-16f, 20f, t);
             case 2 -> Mathf.lerp(18f, -18f, t);
-            case 3 -> state.attackPhase < 0.36f ? -10f : 9f;
+            case 3 -> state.attackPhase < 0.35f ? -10f : 9f;
             default -> 0f;
         };
     }
@@ -303,7 +289,7 @@ public final class ErlkingRenderer {
     private static float computeAttackTorsoLean(ErlkingAnimState state) {
         if (!state.attackActive) return 0f;
         if (state.comboStep == 3) {
-            return state.attackPhase < 0.36f ? -0.45f : 0.90f;
+            return state.attackPhase < 0.35f ? -0.45f : 0.90f;
         }
         return Mathf.sin(state.attackPhase * Mathf.PI) * 0.45f;
     }
@@ -360,15 +346,24 @@ public final class ErlkingRenderer {
 
         float progress = 1f - (state.smearTimer / Math.max(state.smearDuration, 0.01f));
         TextureRegion smear = null;
-        float offsetForward = 5.0f;
+        float offsetForward;
+        float artRotationOffset;
 
         if (state.smearType == 1) {
             smear = type.swing1Frames[Mathf.clamp((int) (progress * 3f), 0, 2)];
+            // 1swing PNG curve sits in bottom-left; +210 deg swings it straight across the front blade arc
+            artRotationOffset = 210f + Mathf.lerp(-14f, 14f, progress);
+            offsetForward = 2.5f;
         } else if (state.smearType == 2) {
             smear = type.swing2Frames[Mathf.clamp((int) (progress * 3f), 0, 2)];
-        } else if (state.smearType == 3) {
+            // 2swing PNG curve sits in bottom-right; +145 deg swings it straight across the front blade arc
+            artRotationOffset = 145f + Mathf.lerp(14f, -14f, progress);
+            offsetForward = 2.5f;
+        } else {
             smear = type.thrustFrames[Mathf.clamp((int) (progress * 2f), 0, 1)];
-            offsetForward = 10.0f;
+            // thrust PNG lines run top-left -> bottom-right; -45 deg aligns them straight ahead along thrust
+            artRotationOffset = -45f;
+            offsetForward = 11.5f;
         }
 
         if (smear == null || !smear.found()) return;
@@ -377,16 +372,17 @@ public final class ErlkingRenderer {
         float wx = unit.x + Mathf.cosDeg(angle) * offsetForward;
         float wy = unit.y + Mathf.sinDeg(angle) * offsetForward;
 
+        float drawRot = angle - 90f + artRotationOffset;
         float w = smear.width * smear.scl() * SMEAR_SCALE;
         float h = smear.height * smear.scl() * SMEAR_SCALE;
         float fadeAlpha = Mathf.clamp(1.2f - progress * 0.65f, 0.2f, 1f);
 
         Draw.color(1f, 1f, 1f, fadeAlpha);
-        Draw.rect(smear, wx, wy, w, h, angle - 90f);
+        Draw.rect(smear, wx, wy, w, h, drawRot);
 
         Draw.blend(Blending.additive);
         Draw.color(1f, 0.65f, 0.75f, fadeAlpha * 0.35f);
-        Draw.rect(smear, wx, wy, w, h, angle - 90f);
+        Draw.rect(smear, wx, wy, w, h, drawRot);
         Draw.blend();
         Draw.color();
     }

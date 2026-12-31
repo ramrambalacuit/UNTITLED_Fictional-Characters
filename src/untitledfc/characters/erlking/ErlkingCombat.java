@@ -3,6 +3,7 @@ package untitledfc.characters.erlking;
 import arc.audio.Sound;
 import arc.graphics.Color;
 import arc.graphics.g2d.Draw;
+import arc.graphics.g2d.Fill;
 import arc.graphics.g2d.Lines;
 import arc.math.Angles;
 import arc.math.Mathf;
@@ -15,24 +16,24 @@ import mindustry.gen.Building;
 import mindustry.gen.Sounds;
 import mindustry.gen.Teamc;
 import mindustry.gen.Unit;
+import mindustry.graphics.Layer;
 import mindustry.graphics.Pal;
 import untitledfc.content.ModSounds;
 import untitledfc.content.ModStatuses;
 
 /**
- * Handles Erlking Heathcliff's 3-hit M1 combo:
- * - Each M1 lasts 1.5s (90 ticks)
- * - 1.0s (60 ticks) pause between M1 #1 -> #2 -> #3
- * - 3.5s (210 ticks) cooldown + backdash after Hit 3 (Thrust)
- * - Micro-dashes, knockback, micro-stun, bright metallic sparks, and normal/fatality sounds.
+ * Handles Erlking Heathcliff's 3-hit M1 combo, slowness, micro-stun, knockback, sparks, and blood death VFX.
+ * - Each M1 lasts 0.55s (33 ticks)
+ * - 0.28s (17 ticks) pause between M1 #1 -> #2 -> #3
+ * - 2.2s (132 ticks) cooldown + safe-distance backdash after Hit 3 (Thrust)
  */
 public final class ErlkingCombat {
-    public static final float MELEE_RANGE = 34f;
-    public static final float THRUST_RANGE = 46f;
+    public static final float MELEE_RANGE = 32f;
+    public static final float THRUST_RANGE = 44f;
 
-    public static final float M1_DURATION = 90f;        // 1.5 seconds per M1
-    public static final float M1_PAUSE = 60f;           // 1.0 second pause between M1s
-    public static final float M1_COOLDOWN = 210f;       // 3.5 seconds after final Thrust
+    public static final float M1_DURATION = 33f;        // 0.55s per M1
+    public static final float M1_PAUSE = 17f;           // 0.28s pause between M1s
+    public static final float M1_COOLDOWN = 132f;       // 2.2s cooldown after Hit 3
 
     public static final float DMG_SWING_1 = 550f;
     public static final float DMG_SWING_2 = 650f;
@@ -47,12 +48,30 @@ public final class ErlkingCombat {
         });
     });
 
+    public static final Effect bloodDeath = new Effect(75f, e -> {
+        // Dark crimson blood puddle expanding underneath
+        Draw.z(Layer.decal);
+        Draw.color(Color.valueOf("4A070B"), Color.valueOf("240204"), e.fin());
+        Draw.alpha(0.85f * (1f - e.fin() * 0.65f));
+        Angles.randLenVectors(e.id + 1, 5, 10f * e.finpow(), (x, y) -> {
+            Fill.circle(e.x + x, e.y + y, 4.5f * Mathf.clamp(e.fin() * 4f, 0.2f, 1f));
+        });
+
+        // Bursting blood droplets
+        Draw.z(Layer.effect);
+        Draw.color(Color.valueOf("9C111B"), Color.valueOf("3A0408"), e.fin());
+        Draw.alpha(e.fout());
+        Angles.randLenVectors(e.id, 16, 26f * e.finpow(), (x, y) -> {
+            Fill.circle(e.x + x, e.y + y, 2.4f * e.fout() + 0.5f);
+        });
+        Draw.reset();
+    });
+
     private static final Seq<Unit> tempHitUnits = new Seq<>();
 
     private ErlkingCombat() {}
 
     public static void update(ErlkingUnitType type, Unit unit, ErlkingAnimState state, float dt) {
-        // Apply/remove Run sprint boost cleanly so Run never gets stuck
         if (ModStatuses.erlkingRun != null) {
             if (state.isRunning) {
                 unit.apply(ModStatuses.erlkingRun, 8f);
@@ -62,8 +81,20 @@ public final class ErlkingCombat {
         }
         state.runBlend = Mathf.lerpDelta(state.runBlend, state.isRunning ? 1f : 0f, 0.14f);
 
-        // Timers
-        if (state.approachDashCooldown > 0f) state.approachDashCooldown = Math.max(0f, state.approachDashCooldown - dt);
+        // Dodge & lunge timers
+        if (state.dodgeGapTimer > 0f) state.dodgeGapTimer = Math.max(0f, state.dodgeGapTimer - dt);
+        if (state.lungeCooldown > 0f) state.lungeCooldown = Math.max(0f, state.lungeCooldown - dt);
+        if (state.dodgeCharges < 2) {
+            state.dodgeRechargeTimer += dt;
+            if (state.dodgeRechargeTimer >= 150f) {
+                state.dodgeRechargeTimer = 0f;
+                state.dodgeCharges++;
+            }
+        } else {
+            state.dodgeRechargeTimer = 0f;
+        }
+
+        // Combo & smear timers
         if (state.pauseTimer > 0f) state.pauseTimer = Math.max(0f, state.pauseTimer - dt);
         if (state.comboCooldown > 0f) state.comboCooldown = Math.max(0f, state.comboCooldown - dt);
         if (state.smearTimer > 0f) state.smearTimer = Math.max(0f, state.smearTimer - dt);
@@ -73,7 +104,6 @@ public final class ErlkingCombat {
             if (state.comboResetTimer <= 0f) state.comboStep = 0;
         }
 
-        // Apply active dash impulse
         if (state.dashTimer > 0f) {
             state.dashTimer = Math.max(0f, state.dashTimer - dt);
             unit.vel.set(state.dashVx, state.dashVy);
@@ -84,16 +114,15 @@ public final class ErlkingCombat {
         if (state.attackActive) {
             state.attackPhase += dt / M1_DURATION;
 
-            // Hit 3 (Thrust): coils back until 0.36, then micro-dashes forward toward enemy
-            if (state.comboStep == 3 && !state.thrustLunged && state.attackPhase >= 0.36f) {
+            // Hit 3 (Thrust): coils back until 0.35, then thrusts forward toward enemy
+            if (state.comboStep == 3 && !state.thrustLunged && state.attackPhase >= 0.35f) {
                 state.thrustLunged = true;
                 float thrustAngle = target != null ? unit.angleTo(target) : unit.rotation;
                 unit.lookAt(thrustAngle);
-                startDash(state, thrustAngle, 5.8f, 9f);
+                startDash(state, thrustAngle, 5.6f, 8f);
             }
 
-            // Strike frame (0.44 for slashes, 0.48 for thrust)
-            float hitPoint = state.comboStep == 3 ? 0.48f : 0.44f;
+            float hitPoint = state.comboStep == 3 ? 0.46f : 0.42f;
             if (!state.hitDealt && state.attackPhase >= hitPoint) {
                 state.hitDealt = true;
                 performMeleeStrike(unit, state, target);
@@ -104,15 +133,14 @@ public final class ErlkingCombat {
                 state.attackPhase = 0f;
 
                 if (state.comboStep >= 3) {
-                    // End of 3rd M1: 3.5s cooldown + dash backwards
+                    // End of 3rd M1: 2.2s cooldown + backdash to safe distance
                     state.comboStep = 0;
                     state.comboCooldown = M1_COOLDOWN;
                     float backAngle = (target != null ? unit.angleTo(target) : unit.rotation) + 180f;
-                    startDash(state, backAngle, 5.2f, 11f);
+                    startDash(state, backAngle, 5.6f, 11f);
                 } else {
-                    // 1.0s pause before next M1
                     state.pauseTimer = M1_PAUSE;
-                    state.comboResetTimer = 120f;
+                    state.comboResetTimer = 90f;
                 }
             }
         } else if (state.comboCooldown <= 0f && state.pauseTimer <= 0f && target != null) {
@@ -120,7 +148,7 @@ public final class ErlkingCombat {
         }
 
         float wantCombatStance = (state.attackActive || state.pauseTimer > 0f) ? 1f : 0f;
-        state.attackBlend = Mathf.lerpDelta(state.attackBlend, wantCombatStance, 0.18f);
+        state.attackBlend = Mathf.lerpDelta(state.attackBlend, wantCombatStance, 0.24f);
     }
 
     private static Teamc findMeleeTarget(ErlkingUnitType type, Unit unit) {
@@ -152,25 +180,24 @@ public final class ErlkingCombat {
         unit.lookAt(angleTo);
 
         if (state.comboStep == 1 || state.comboStep == 2) {
-            startDash(state, angleTo, 3.0f, 7f);
+            startDash(state, angleTo, 2.8f, 6f);
         } else {
             // Final M1: micro-dash BACK first before thrusting forward
-            startDash(state, angleTo + 180f, 3.4f, 8f);
+            startDash(state, angleTo + 180f, 3.2f, 7f);
         }
     }
 
     private static void performMeleeStrike(Unit unit, ErlkingAnimState state, Teamc primaryTarget) {
         float strikeAngle = primaryTarget != null ? unit.angleTo(primaryTarget) : unit.rotation;
 
-        // Animated smear sprite
         state.smearType = state.comboStep;
-        state.smearDuration = state.comboStep == 3 ? 12f : 13f;
+        state.smearDuration = state.comboStep == 3 ? 10f : 11f;
         state.smearTimer = state.smearDuration;
         state.smearWorldRot = strikeAngle;
 
         boolean isThrust = state.comboStep == 3;
         float reach = isThrust ? THRUST_RANGE : MELEE_RANGE;
-        float halfArc = isThrust ? 42f : 85f;
+        float halfArc = isThrust ? 44f : 85f;
         float damage = switch (state.comboStep) {
             case 2 -> DMG_SWING_2;
             case 3 -> DMG_THRUST_3;
@@ -196,11 +223,12 @@ public final class ErlkingCombat {
             target.damage(damage);
             hitAny = true;
 
-            // Knockback + brief micro-stun
+            // Knockback + micro-stun + 45% Slowness
             Tmp.v1.trns(unit.angleTo(target), knockbackForce);
             target.impulse(Tmp.v1.x, Tmp.v1.y);
-            if (ModStatuses.erlkingMicroStun != null && !target.dead()) {
-                target.apply(ModStatuses.erlkingMicroStun, 14f);
+            if (!target.dead()) {
+                if (ModStatuses.erlkingMicroStun != null) target.apply(ModStatuses.erlkingMicroStun, 14f);
+                if (ModStatuses.erlkingSlow != null) target.apply(ModStatuses.erlkingSlow, 108f);
             }
 
             metalSpark.at(target.x, target.y, unit.angleTo(target));

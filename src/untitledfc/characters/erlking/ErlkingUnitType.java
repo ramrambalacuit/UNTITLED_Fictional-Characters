@@ -8,6 +8,7 @@ import arc.math.Mathf;
 import arc.struct.IntMap;
 import arc.util.Time;
 import mindustry.Vars;
+import mindustry.content.Fx;
 import mindustry.gen.Groups;
 import mindustry.gen.MechUnit;
 import mindustry.gen.Mechc;
@@ -46,12 +47,12 @@ public class ErlkingUnitType extends UnitType {
         constructor = MechUnit::create;
         controller = u -> new ErlkingAI();
 
-        // Super-buffed boss stats (50k HP)
+        // Heavy boss stats, 1x1 hitbox (8 wu = 1 tile)
         health = 50000f;
         armor = 35f;
-        speed = 0.85f;
-        hitSize = 15f;
-        rotateSpeed = 5.4f;
+        speed = 0.55f;
+        hitSize = 8f;
+        rotateSpeed = 5.2f;
         fogRadius = 35f;
         range = ErlkingCombat.THRUST_RANGE;
         maxRange = ErlkingCombat.THRUST_RANGE;
@@ -61,11 +62,17 @@ public class ErlkingUnitType extends UnitType {
         canAttack = true;
         autoFindTarget = true;
 
+        // Blood death + dead.ogg (no mech explosion sparks, wreck, or scorch)
         stepSound = Sounds.none;
+        deathSound = Sounds.none;
+        deathExplosionEffect = Fx.none;
+        createScorch = false;
+        createWreck = false;
+        mechStepParticles = false;
+
         mechSideSway = 0f;
         mechFrontSway = 0f;
         mechStride = 1.6f;
-        mechStepParticles = true;
         outlines = false;
         drawCell = false;
 
@@ -76,7 +83,6 @@ public class ErlkingUnitType extends UnitType {
     public void init() {
         super.init();
 
-        // Immune to ALL status effects in Mindustry except his own Run sprint!
         for (StatusEffect s : Vars.content.statusEffects()) {
             if (s != null && s != ModStatuses.erlkingRun) {
                 immunities.add(s);
@@ -167,28 +173,26 @@ public class ErlkingUnitType extends UnitType {
         ErlkingAnimState state = getState(unit);
         float dt = Math.max(Time.delta, 0.001f);
 
-        // Player-controlled Run check (AI/CommandAI sets state.isRunning inside ErlkingAI)
         if (unit.isPlayer()) {
             state.isRunning = unit.isShooting();
         }
 
-        // Update M1 combo, dashes, sparks, hit sounds, and Run speed
         ErlkingCombat.update(this, unit, state, dt);
 
-        // Smooth visual body rotation (removes sword & cape jitter on fast turns)
+        // Smooth visual body rotation
         float prevVisualRot = state.smoothBodyRot;
         state.smoothBodyRot = Angles.moveToward(state.smoothBodyRot, unit.rotation, 9.5f * dt);
         float dRot = signedAngleDiff(state.smoothBodyRot, prevVisualRot);
         state.turnVel = Mathf.lerpDelta(state.turnVel, dRot / dt, 0.12f);
         state.headLag = Mathf.clamp(Mathf.lerpDelta(state.headLag, -state.turnVel * 1.4f, 0.12f), -10f, 10f);
 
-        // 4-way movement directions
+        // 4-way movement direction
         float maxWalkSpd = Math.max(speed, 0.01f);
         float velLen = unit.vel.len();
         float speedRatio = Mathf.clamp(velLen / maxWalkSpd, 0f, 1.4f);
         state.moveBlend = Mathf.lerpDelta(state.moveBlend, Mathf.clamp(speedRatio, 0f, 1f), 0.16f);
 
-        if (velLen > 0.06f) {
+        if (velLen > 0.05f) {
             float fCos = Mathf.cosDeg(state.smoothBodyRot);
             float fSin = Mathf.sinDeg(state.smoothBodyRot);
             float rawFwd = (unit.vel.x * fCos + unit.vel.y * fSin) / velLen;
@@ -200,19 +204,19 @@ public class ErlkingUnitType extends UnitType {
             state.dirRight = Mathf.lerpDelta(state.dirRight, 0f, 0.10f);
         }
 
-        // Responsive human step clock (~1.9 steps/s walk, ~3.2 steps/s run)
-        if (state.moveBlend > 0.12f) {
+        // Frequent crisp human footsteps (~2.6 steps/s walk, ~3.9 steps/s run)
+        if (state.moveBlend > 0.10f) {
             float prevPhase = state.gaitPhase;
-            float stepRate = Mathf.lerp(0.032f, 0.054f, state.runBlend) * Mathf.lerp(0.65f, 1f, state.moveBlend);
+            float stepRate = Mathf.lerp(0.044f, 0.066f, state.runBlend) * Mathf.lerp(0.70f, 1f, state.moveBlend);
             state.gaitPhase = Mathf.mod(state.gaitPhase + stepRate * dt, 2f);
 
             boolean crossedRightContact = state.gaitPhase < prevPhase;
             boolean crossedLeftContact = prevPhase < 1f && state.gaitPhase >= 1f;
-            if ((crossedRightContact || crossedLeftContact) && state.moveBlend > 0.25f) {
+            if ((crossedRightContact || crossedLeftContact) && state.moveBlend > 0.20f) {
                 state.footstepToggle = 1 - state.footstepToggle;
                 Sound stepSfx = state.footstepToggle == 0 ? ModSounds.footstep1 : ModSounds.footstep2;
                 if (stepSfx != Sounds.none) {
-                    stepSfx.at(unit.x, unit.y, Mathf.random(0.95f, 1.05f), 0.78f);
+                    stepSfx.at(unit.x, unit.y, Mathf.random(0.94f, 1.06f), 0.82f);
                 }
             }
         } else {
@@ -220,7 +224,7 @@ public class ErlkingUnitType extends UnitType {
             state.gaitPhase = Mathf.lerpDelta(state.gaitPhase, nearestNeutral, 0.12f);
         }
 
-        // Smooth wind-pulled cape motion (no high-frequency spring shake!)
+        // Smooth wind-pulled cape
         float fCos = Mathf.cosDeg(state.smoothBodyRot);
         float fSin = Mathf.sinDeg(state.smoothBodyRot);
         float forwardVel = (unit.vel.x * fCos + unit.vel.y * fSin) / maxWalkSpd;
@@ -247,6 +251,10 @@ public class ErlkingUnitType extends UnitType {
     @Override
     public void killed(Unit unit) {
         super.killed(unit);
+        ErlkingCombat.bloodDeath.at(unit.x, unit.y);
+        if (ModSounds.dead != Sounds.none) {
+            ModSounds.dead.at(unit.x, unit.y, 1f, 1.0f);
+        }
         animStates.remove(unit.id);
     }
 

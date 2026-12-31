@@ -156,18 +156,9 @@ public class HealRootBlock extends Block {
             float rot = rotIndex * 90f;
             float beatScale = randomScale * (1f + pulseAlpha * 0.14f);
 
-            TextureRegion rootReg = rootVariants[variantIdx].found() ? rootVariants[variantIdx] : region;
-            Draw.z(Layer.blockOver + 0.15f);
-            if (rootReg.found()) {
-                Draw.color(Color.white); // Outer roots keep their normal colors!
-                Draw.rect(rootReg, x, y,
-                    rootReg.width * rootReg.scl() * beatScale,
-                    rootReg.height * rootReg.scl() * beatScale, rot);
-            }
-
-            // ONLY the white core turns black -> crimson red when healing!
+            // Core draws UNDERNEATH the root cage so heal-root1/2 always show on top!
             if (coreRegion.found()) {
-                Draw.z(Layer.blockOver + 0.2f);
+                Draw.z(Layer.blockOver + 0.14f);
                 float cr = Mathf.lerp(0.04f, 0.96f, pulseAlpha);
                 float cg = Mathf.lerp(0.04f, 0.08f, pulseAlpha);
                 float cb = Mathf.lerp(0.04f, 0.08f, pulseAlpha);
@@ -175,6 +166,15 @@ public class HealRootBlock extends Block {
                 Draw.rect(coreRegion, x, y,
                     coreRegion.width * coreRegion.scl() * beatScale,
                     coreRegion.height * coreRegion.scl() * beatScale, rot);
+            }
+
+            TextureRegion rootReg = rootVariants[variantIdx].found() ? rootVariants[variantIdx] : region;
+            if (rootReg.found()) {
+                Draw.z(Layer.blockOver + 0.22f);
+                Draw.color(Color.white);
+                Draw.rect(rootReg, x, y,
+                    rootReg.width * rootReg.scl() * beatScale,
+                    rootReg.height * rootReg.scl() * beatScale, rot);
             }
             Draw.reset();
         }

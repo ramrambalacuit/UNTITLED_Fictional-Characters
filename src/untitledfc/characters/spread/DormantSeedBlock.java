@@ -20,7 +20,6 @@ import mindustry.entities.bullet.FireBulletType;
 import mindustry.gen.Building;
 import mindustry.gen.Bullet;
 import mindustry.gen.Sounds;
-import mindustry.gen.Unit;
 import mindustry.graphics.Layer;
 import mindustry.type.Category;
 import mindustry.ui.Fonts;
@@ -90,6 +89,13 @@ public class DormantSeedBlock extends Block {
             Time.run(1f, () -> {
                 if (isValid()) SpreadSystem.ensureSpreadTeam(this);
             });
+            SpreadSystem.registerDormantSeed(this);
+        }
+
+        @Override
+        public void remove() {
+            super.remove();
+            SpreadSystem.unregisterDormantSeed(this);
         }
 
         @Override
@@ -158,7 +164,7 @@ public class DormantSeedBlock extends Block {
         @Override
         public void draw() {
             TextureRegion reg = seedSprite.found() ? seedSprite : region;
-            float scl = 0.52f * SpreadSystem.breatheScale(id * 7f, 46f, 0.04f); // 52% of 740px (~385px)
+            float scl = 0.52f * SpreadSystem.breatheScale(id * 7f, 46f, 0.04f);
 
             Draw.z(Layer.blockOver);
             if (reg.found()) {
@@ -169,7 +175,6 @@ public class DormantSeedBlock extends Block {
                 Draw.rect(reg, x, y, reg.width * reg.scl() * scl, reg.height * reg.scl() * scl);
             }
 
-            // Show live MM:SS timer cleanly above the Dormant Seed!
             Draw.z(Layer.flyingUnit + 1f);
             float prevX = Math.max(0.05f, Fonts.def.getScaleX());
             float prevY = Math.max(0.05f, Fonts.def.getScaleY());

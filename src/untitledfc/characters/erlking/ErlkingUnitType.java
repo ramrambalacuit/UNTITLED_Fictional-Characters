@@ -36,18 +36,20 @@ public class ErlkingUnitType extends UnitType {
     public TextureRegion handRegion;
     public TextureRegion footRegion;
     public TextureRegion swordRegion;
+    public TextureRegion thrust3Region;
 
     public final TextureRegion[] swing1Frames = new TextureRegion[3];
     public final TextureRegion[] swing2Frames = new TextureRegion[3];
-    public final TextureRegion[] thrustFrames = new TextureRegion[2];
+    public final TextureRegion[] behead1Frames = new TextureRegion[3];
+    public final TextureRegion[] shockWaveFrames = new TextureRegion[2];
+    public final TextureRegion[] hitFrames = new TextureRegion[2];
 
     public ErlkingUnitType(String name) {
         super(name);
-        localizedName = "Erlking";
+        localizedName = "[#A855F7]Wild Hunt[]";
         constructor = MechUnit::create;
         controller = u -> new ErlkingAI();
 
-        // Heavy boss stats, 1x1 hitbox (8 wu = 1 tile)
         health = 50000f;
         armor = 35f;
         speed = 0.55f;
@@ -62,7 +64,6 @@ public class ErlkingUnitType extends UnitType {
         canAttack = true;
         autoFindTarget = true;
 
-        // Blood death + dead.ogg (no mech explosion sparks, wreck, or scorch)
         stepSound = Sounds.none;
         deathSound = Sounds.none;
         deathExplosionEffect = Fx.none;
@@ -106,12 +107,17 @@ public class ErlkingUnitType extends UnitType {
         footRegion = findPart("foot");
         swordRegion = findAny("sword", "Erlking-sword");
 
+        thrust3Region = findAny("3thrust", "3thrust");
+        if (missing(thrust3Region)) thrust3Region = findAny("thrust-1", "thrust-1");
+
         for (int i = 0; i < 3; i++) {
             swing1Frames[i] = findAny("1swing-" + (i + 1), "1swing-" + (i + 1));
             swing2Frames[i] = findAny("2swing-" + (i + 1), "2swing-" + (i + 1));
+            behead1Frames[i] = findAny("1behead-" + (i + 1), "1behead-" + (i + 1));
         }
         for (int i = 0; i < 2; i++) {
-            thrustFrames[i] = findAny("thrust-" + (i + 1), "thrust-" + (i + 1));
+            shockWaveFrames[i] = findAny("3shockWave-" + (i + 1), "3shockWave-" + (i + 1));
+            hitFrames[i] = findAny("hit-" + (i + 1), "hit-" + (i + 1));
         }
 
         if (missing(region)) region = bodyRegion;
@@ -179,14 +185,12 @@ public class ErlkingUnitType extends UnitType {
 
         ErlkingCombat.update(this, unit, state, dt);
 
-        // Smooth visual body rotation
         float prevVisualRot = state.smoothBodyRot;
         state.smoothBodyRot = Angles.moveToward(state.smoothBodyRot, unit.rotation, 9.5f * dt);
         float dRot = signedAngleDiff(state.smoothBodyRot, prevVisualRot);
         state.turnVel = Mathf.lerpDelta(state.turnVel, dRot / dt, 0.12f);
         state.headLag = Mathf.clamp(Mathf.lerpDelta(state.headLag, -state.turnVel * 1.4f, 0.12f), -10f, 10f);
 
-        // 4-way movement direction
         float maxWalkSpd = Math.max(speed, 0.01f);
         float velLen = unit.vel.len();
         float speedRatio = Mathf.clamp(velLen / maxWalkSpd, 0f, 1.4f);
@@ -204,7 +208,6 @@ public class ErlkingUnitType extends UnitType {
             state.dirRight = Mathf.lerpDelta(state.dirRight, 0f, 0.10f);
         }
 
-        // Frequent crisp human footsteps (~2.6 steps/s walk, ~3.9 steps/s run)
         if (state.moveBlend > 0.10f) {
             float prevPhase = state.gaitPhase;
             float stepRate = Mathf.lerp(0.044f, 0.066f, state.runBlend) * Mathf.lerp(0.70f, 1f, state.moveBlend);
@@ -224,7 +227,6 @@ public class ErlkingUnitType extends UnitType {
             state.gaitPhase = Mathf.lerpDelta(state.gaitPhase, nearestNeutral, 0.12f);
         }
 
-        // Smooth wind-pulled cape
         float fCos = Mathf.cosDeg(state.smoothBodyRot);
         float fSin = Mathf.sinDeg(state.smoothBodyRot);
         float forwardVel = (unit.vel.x * fCos + unit.vel.y * fSin) / maxWalkSpd;
@@ -260,7 +262,6 @@ public class ErlkingUnitType extends UnitType {
 
     @Override
     public void drawMech(Mechc mech) {
-        // Rendered inside drawBody() so Foot stays on the lowest layer.
     }
 
     @Override

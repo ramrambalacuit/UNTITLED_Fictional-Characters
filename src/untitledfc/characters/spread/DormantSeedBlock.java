@@ -32,6 +32,7 @@ import untitledfc.content.ModBlocks;
 public class DormantSeedBlock extends Block {
     public float startDelaySec = 600f; // 10 minutes countdown
     public float fireDamageMultiplier = 3f;
+    public float spriteScale = 0.38f; // smaller dormant seed sprite
     public TextureRegion seedSprite;
 
     public DormantSeedBlock(String name) {
@@ -43,13 +44,14 @@ public class DormantSeedBlock extends Block {
         solid = true;
         destructible = true;
         update = true;
-        breakable = true;
+        breakable = false;   // dormant seed is unkillable
+        underBullets = true; // bullets pass over it
         rebuildable = false;
         configurable = true;
         clipSize = 420f;
         hasShadow = false;
         drawTeamOverlay = false;
-        targetable = true;
+        targetable = false;  // units don't waste shots on it
         flags = EnumSet.of(BlockFlag.turret);
         priority = TargetPriority.turret;
         category = Category.effect;
@@ -82,6 +84,14 @@ public class DormantSeedBlock extends Block {
     public class DormantSeedBuild extends Building {
         public float countdown = startDelaySec;
         private boolean hatched = false;
+        private float shakeLeft = 0f;
+        private float shakeX = 0f;
+        private float shakeY = 0f;
+
+        // Unkillable while dormant.
+        @Override
+        public void damage(float amount) {
+        }
 
         @Override
         public void add() {
@@ -102,8 +112,15 @@ public class DormantSeedBlock extends Block {
         public void updateTile() {
             SpreadSystem.ensureSpreadTeam(this);
 
-            if (Fires.has(tile.x, tile.y)) {
-                damage(Time.delta * 2.0f * fireDamageMultiplier);
+            // Random shake so you can tell it's alive.
+            if (shakeLeft > 0f) {
+                shakeLeft -= delta();
+                shakeX = Mathf.range(1.3f);
+                shakeY = Mathf.range(1.3f);
+            } else {
+                shakeX = 0f;
+                shakeY = 0f;
+                if (Mathf.chanceDelta(0.012)) shakeLeft = Mathf.random(10f, 26f);
             }
 
             if (hatched) return;
@@ -164,15 +181,15 @@ public class DormantSeedBlock extends Block {
         @Override
         public void draw() {
             TextureRegion reg = seedSprite.found() ? seedSprite : region;
-            float scl = 0.52f * SpreadSystem.breatheScale(id * 7f, 46f, 0.04f);
+            float scl = spriteScale * SpreadSystem.breatheScale(id * 7f, 46f, 0.04f);
 
             Draw.z(Layer.blockOver);
             if (reg.found()) {
                 Draw.color(0f, 0f, 0f, 0.3f);
-                Draw.rect(reg, x - 5f, y - 5f, reg.width * reg.scl() * scl, reg.height * reg.scl() * scl);
+                Draw.rect(reg, x - 5f + shakeX, y - 5f + shakeY, reg.width * reg.scl() * scl, reg.height * reg.scl() * scl);
                 Draw.z(Layer.power + 2f);
                 Draw.color(Color.white);
-                Draw.rect(reg, x, y, reg.width * reg.scl() * scl, reg.height * reg.scl() * scl);
+                Draw.rect(reg, x + shakeX, y + shakeY, reg.width * reg.scl() * scl, reg.height * reg.scl() * scl);
             }
 
             Draw.z(Layer.flyingUnit + 1f);

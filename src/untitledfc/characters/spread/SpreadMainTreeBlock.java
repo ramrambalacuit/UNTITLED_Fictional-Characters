@@ -34,8 +34,8 @@ import untitledfc.characters.spread.SpreadTreeBlock.SpreadTreeBuild;
 import untitledfc.content.ModBlocks;
 
 public class SpreadMainTreeBlock extends Block {
-    public float baseSpreadInterval = 28f;
-    public float treeSpawnInterval = 240f;
+    public float baseSpreadInterval = 42f;
+    public float treeSpawnInterval = 325f;
     public float damageInterval = 15f;
     public float neighborDamagePerSec = 180f;
     public float unitAuraRange = 72f;
@@ -383,8 +383,11 @@ public class SpreadMainTreeBlock extends Block {
 
                 if (beat > 0.05f) {
                     float echoScale = 1f + (1f - beat) * 0.28f;
-                    Draw.color(1f, 0.2f, 0.2f, beat * 0.45f * mainAppearProgress);
+                    // Solid silhouette of the heart pulses outward on each beat
+                    Draw.color(1f, 1f, 1f, beat * 0.6f * mainAppearProgress);
+                    Draw.mixcol(Color.valueOf("ff2a2a"), 1f);
                     Draw.rect(activeHeart, x, y, hw * echoScale, hh * echoScale, randomAngle);
+                    Draw.mixcol();
                 }
 
                 Draw.color(1f, 1f, 1f, mainAppearProgress);

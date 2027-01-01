@@ -10,11 +10,14 @@ import arc.util.io.Reads;
 import arc.util.io.Writes;
 import mindustry.Vars;
 import mindustry.content.Items;
+import mindustry.content.Liquids;
 import mindustry.game.Team;
 import mindustry.gen.Building;
+import mindustry.graphics.Drawf;
 import mindustry.graphics.Layer;
 import mindustry.graphics.Pal;
 import mindustry.type.Category;
+import mindustry.type.Liquid;
 import mindustry.ui.Bar;
 import mindustry.world.Block;
 import mindustry.world.Tile;
@@ -122,6 +125,19 @@ public class PurifierDomeBlock extends Block {
             return state == STATE_ACTIVE && efficiency > 0.05f;
         }
 
+        // Only Water and Cryofluid can be piped in as boosters.
+        @Override
+        public boolean acceptLiquid(Building source, Liquid liquid) {
+            return (liquid == Liquids.water || liquid == Liquids.cryofluid)
+                && (liquids.currentAmount() < 0.2f || liquids.current() == liquid);
+        }
+
+        // Show the dome range when hovering/selecting, like Menders!
+        @Override
+        public void drawSelect() {
+            Drawf.dashCircle(x, y, range, Color.valueOf("9be2ff"));
+        }
+
         @Override
         public void add() {
             super.add();
@@ -138,7 +154,8 @@ public class PurifierDomeBlock extends Block {
         public void updateTile() {
             float dtSec = delta() / 60f;
             boolean hasLiquid = liquids.currentAmount() > 0.1f;
-            float liquidBoost = hasLiquid ? 1.35f : 1.0f;
+            // Water = 1.35x, Cryofluid = 1.7x boost
+            float liquidBoost = !hasLiquid ? 1.0f : (liquids.current() == Liquids.cryofluid ? 1.7f : 1.35f);
 
             if (state == STATE_OVERHEATED) {
                 overheatTimer -= dtSec;

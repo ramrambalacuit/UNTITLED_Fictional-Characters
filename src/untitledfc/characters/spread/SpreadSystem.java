@@ -332,6 +332,7 @@ public class SpreadSystem {
             if (trapPingTimer > 0f) trapPingTimer -= dtSec;
 
             if (!mainTrees.isEmpty()) NosoiObjectives.markAwakened();
+            else if (!dormantSeeds.isEmpty()) NosoiObjectives.ensureObjective();
 
             if (infectedCount > 0 || !mainTrees.isEmpty() || !normalTrees.isEmpty() || !husks.isEmpty()) {
                 Vars.state.teams.updateActive(SPREAD_TEAM);
@@ -403,6 +404,7 @@ public class SpreadSystem {
         Events.run(Trigger.draw, () -> {
             if (Vars.headless || !Vars.state.isGame()) return;
             drawVisibleInfectedFloors();
+            drawInfectedVentSprites();
             drawPartialInfections();
             drawTrapWraps();
             drawGasClouds();
@@ -903,6 +905,7 @@ public class SpreadSystem {
     }
 
     public static void updateAirSeedlerDive(Unit u) {
+        if (u != null && !u.dead && Mathf.chanceDelta(0.04)) tryInfectVentNear(u.x, u.y);
         AirDiveState st = airDives.get(u.id);
         if (st == null) return;
         st.timer += Time.delta / 60f;
@@ -1570,8 +1573,24 @@ public class SpreadSystem {
         return st != null ? st.host : null;
     }
 
+    // Seedlers (ground + air) infect Steam Vents they pass over.
+    private static void tryInfectVentNear(float wx, float wy) {
+        if (Vars.net.client()) return;
+        Tile c = Vars.world.tileWorld(wx, wy);
+        if (c == null) return;
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dy = -2; dy <= 2; dy++) {
+                Tile t = Vars.world.tile(c.x + dx, c.y + dy);
+                if (t != null && t.floor() instanceof SteamVent && !isInfectedFloor(t)) {
+                    infectTileWithGrace(t, 0.6f, false, 45f);
+                }
+            }
+        }
+    }
+
     public static void updateSeedlerBehavior(Unit seedler) {
         if (seedler == null || seedler.dead) return;
+        if (Mathf.chanceDelta(0.04)) tryInfectVentNear(seedler.x, seedler.y);
         SeedlerLatchState st = seedlerLatches.get(seedler.id);
 
         if (st != null) {
@@ -1739,7 +1758,8 @@ public class SpreadSystem {
         removeKeys.clear();
 
         // Infected Erekir SteamVents make Nosoi's spread stronger!
-        float ventBoost = 1f + Math.min(1.5f, infectedVents.size * 0.12f);
+        // Each infected vent (3x3 tiles) = +10% spread speed, capped at +100%.
+        float ventBoost = 1f + Math.min(1.0f, Mathf.ceil(infectedVents.size / 9f) * 0.10f);
 
         for (int idx = start; idx < total; idx += 4) {
             int pos = floorKeys.get(idx);
@@ -1770,7 +1790,7 @@ public class SpreadSystem {
                 if (st.corruption <= 0f) { clearSingleTile(tile, st); continue; }
             }
 
-            if (!Vars.net.client() && st.ageSec >= 1.2f && isWithinAnySpreadAnchorRadius(tile) && Mathf.chance(0.18f * ventBoost)) {
+            if (!Vars.net.client() && st.ageSec >= 1.2f && isWithinAnySpreadAnchorRadius(tile) && Mathf.chance(0.10f * ventBoost)) {
                 spreadToOpenNeighbor(tile);
             }
 
@@ -1870,6 +1890,42 @@ public class SpreadSystem {
             if (diff < 22f) best = Math.max(best, (1f - diff / 22f) * (1f - hw.age / hw.duration));
         }
         return best;
+    }
+
+    private static TextureRegion infectedVentSprite;
+    private static boolean infectedVentSpriteTried = false;
+
+    // 150x150 sprite drawn over the center of each infected 3x3 Steam Vent.
+    private static void drawInfectedVentSprites() {
+        if (infectedVents.isEmpty()) return;
+        if (!infectedVentSpriteTried) {
+            infectedVentSpriteTried = true;
+            TextureRegion r = Core.atlas.find("untitled-fictional-characters-infected-vent");
+            infectedVentSprite = r.found() ? r : Core.atlas.find("infected-vent");
+        }
+        if (infectedVentSprite == null || !infectedVentSprite.found()) return;
+
+        Rect bounds = Core.camera.bounds(Tmp.r1);
+        Draw.z(Layer.floor + 0.5f);
+        Draw.color(Color.white);
+        for (int i = 0; i < infectedVents.size; i++) {
+            Tile t = Vars.world.tile(infectedVents.get(i));
+            if (t == null || !(t.floor() instanceof SteamVent)) continue;
+            // Only the centre tile of the 3x3 vent draws the sprite
+            boolean center = true;
+            for (int dx = -1; dx <= 1 && center; dx++) {
+                for (int dy = -1; dy <= 1; dy++) {
+                    Tile n = Vars.world.tile(t.x + dx, t.y + dy);
+                    if (n == null || !(n.floor() instanceof SteamVent)) { center = false; break; }
+                }
+            }
+            if (!center) continue;
+            float w = infectedVentSprite.width * infectedVentSprite.scl();
+            float h = infectedVentSprite.height * infectedVentSprite.scl();
+            if (!bounds.overlaps(t.worldx() - w / 2f, t.worldy() - h / 2f, w, h)) continue;
+            Draw.rect(infectedVentSprite, t.worldx(), t.worldy(), w, h);
+        }
+        Draw.reset();
     }
 
     private static void drawVisibleInfectedFloors() {

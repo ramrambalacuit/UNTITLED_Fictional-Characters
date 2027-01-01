@@ -1,13 +1,16 @@
 package untitledfc.characters.spread;
 
+import arc.math.Angles;
 import arc.math.Mathf;
 import arc.math.geom.Vec2;
 import arc.util.Time;
+import mindustry.Vars;
 import mindustry.entities.Units;
 import mindustry.entities.units.AIController;
 import mindustry.gen.Building;
 import mindustry.gen.Teamc;
 import mindustry.gen.Unit;
+import mindustry.world.Tile;
 
 public class InfectedMeleeAI extends AIController {
     private static final float AGRO_SCAN_RANGE = 260f;
@@ -15,6 +18,27 @@ public class InfectedMeleeAI extends AIController {
     private final Vec2 roamPoint = new Vec2();
     private float roamTimer = 0f;
     private boolean hasRoamPoint = false;
+    private Building wallBlocker;
+
+    // Finds an enemy solid building (wall, turret...) standing in the straight line to the target.
+    private Building findBlockerToward(Teamc target) {
+        if (target == null) return null;
+        float ang = unit.angleTo(target);
+        float max = Math.min(unit.dst(target), 140f);
+        for (float d = 6f; d < max; d += 6f) {
+            Tile t = Vars.world.tileWorld(unit.x + Angles.trnsx(ang, d), unit.y + Angles.trnsy(ang, d));
+            if (t == null || t.build == null || t.build == target) continue;
+            if (t.build.team != unit.team && t.solid() && t.build.block.targetable) return t.build;
+        }
+        return null;
+    }
+
+    // Goal to walk to: a wall in the way first, otherwise the real target.
+    private Teamc steerGoal() {
+        if (timer.get(timerTarget3, 20f)) wallBlocker = findBlockerToward(chaseTarget);
+        if (wallBlocker != null && invalid(wallBlocker)) wallBlocker = null;
+        return wallBlocker != null ? wallBlocker : chaseTarget;
+    }
 
     public boolean isAgro() {
         return SpreadSystem.isRaiding(unit) || (chaseTarget != null && !invalid(chaseTarget));
@@ -50,8 +74,9 @@ public class InfectedMeleeAI extends AIController {
             }
 
             if (!invalid(chaseTarget)) {
-                moveTo(chaseTarget, 5f, 18f);
-                unit.lookAt(chaseTarget);
+                Teamc goal = steerGoal();
+                moveTo(goal, 5f, 18f);
+                unit.lookAt(goal);
                 if (unit.moving() && !isSeedler) SpreadSystem.spawnDaggerSmoke(unit);
 
                 if (isSeedler && chaseTarget instanceof Building b && unit.within(b, b.block.size * 4f + 10f)) {
@@ -103,8 +128,9 @@ public class InfectedMeleeAI extends AIController {
 
         if (!invalid(chaseTarget)) {
             hasRoamPoint = false;
-            moveTo(chaseTarget, 5f, 18f);
-            unit.lookAt(chaseTarget);
+            Teamc goal = steerGoal();
+            moveTo(goal, 5f, 18f);
+            unit.lookAt(goal);
             if (unit.moving() && !isSeedler) SpreadSystem.spawnDaggerSmoke(unit);
 
             if (isSeedler && chaseTarget instanceof Building b && unit.within(b, b.block.size * 4f + 10f)) {
@@ -137,6 +163,11 @@ public class InfectedMeleeAI extends AIController {
 
     @Override
     public Teamc findMainTarget(float x, float y, float range, boolean air, boolean ground) {
+        // Attack the wall that is blocking the way first
+        if (wallBlocker != null && !invalid(wallBlocker)
+            && unit.within(wallBlocker, range + wallBlocker.block.size * 4f + 6f)) {
+            return wallBlocker;
+        }
         return Units.closestTarget(
             unit.team, x, y, range,
             u -> u.checkTarget(air, ground),

@@ -36,8 +36,8 @@ public class SpreadTreeBlock extends Block {
     private static final int[] dirX = {-1, 0, 1, -1, 1, -1, 0, 1};
     private static final int[] dirY = {-1, -1, -1, 0, 0, 1, 1, 1};
 
-    public float baseSpreadInterval = 36f;   // Fixed steady floor spread speed
-    public float treeSpawnInterval = 285f;   // Fixed steady ~4.75s tree sprout
+    public float baseSpreadInterval = 54f;   // Fixed steady floor spread speed
+    public float treeSpawnInterval = 385f;   // Fixed steady ~4.75s tree sprout
     public float damageInterval = 15f;
     public float neighborDamagePerSec = 95f;
     public float unitAuraRange = 46f;

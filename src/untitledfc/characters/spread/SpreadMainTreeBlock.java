@@ -322,7 +322,7 @@ public class SpreadMainTreeBlock extends Block {
                     && SpreadSystem.canSpreadHere(dest)
                     && SpreadSystem.isInfectedFloor(dest)
                     && SpreadSystem.isSpaceClearForNormalTree(dest, 5)) {
-                    dest.setBlock(ModBlocks.spreadTree, SpreadSystem.SPREAD_TEAM);
+                    dest.setNet(ModBlocks.spreadTree, SpreadSystem.SPREAD_TEAM, 0);
                     if (slowFade && dest.build instanceof SpreadTreeBuild tb) {
                         tb.startSlowAppear();
                     }

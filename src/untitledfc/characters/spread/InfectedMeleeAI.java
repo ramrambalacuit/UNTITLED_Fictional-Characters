@@ -5,6 +5,7 @@ import arc.math.Mathf;
 import arc.math.geom.Vec2;
 import arc.util.Time;
 import mindustry.Vars;
+import mindustry.ai.Pathfinder;
 import mindustry.entities.Units;
 import mindustry.entities.units.AIController;
 import mindustry.gen.Building;
@@ -33,11 +34,22 @@ public class InfectedMeleeAI extends AIController {
         return null;
     }
 
-    // Goal to walk to: a wall in the way first, otherwise the real target.
-    private Teamc steerGoal() {
+    // Walk toward the target. A wall in the way: attack it when close, otherwise follow the
+    // vanilla flow-field (shared by all units = cheap) which routes AROUND walls like normal ground units.
+    private void approachTarget() {
         if (timer.get(timerTarget3, 20f)) wallBlocker = findBlockerToward(chaseTarget);
         if (wallBlocker != null && invalid(wallBlocker)) wallBlocker = null;
-        return wallBlocker != null ? wallBlocker : chaseTarget;
+
+        if (wallBlocker == null) {
+            moveTo(chaseTarget, 5f, 18f);
+            unit.lookAt(chaseTarget);
+        } else if (unit.within(wallBlocker, 36f + wallBlocker.block.size * 4f)) {
+            moveTo(wallBlocker, 5f, 18f);
+            unit.lookAt(wallBlocker);
+        } else {
+            pathfind(Pathfinder.fieldCore);
+            faceMovement();
+        }
     }
 
     public boolean isAgro() {
@@ -74,9 +86,7 @@ public class InfectedMeleeAI extends AIController {
             }
 
             if (!invalid(chaseTarget)) {
-                Teamc goal = steerGoal();
-                moveTo(goal, 5f, 18f);
-                unit.lookAt(goal);
+                approachTarget();
                 if (unit.moving() && !isSeedler) SpreadSystem.spawnDaggerSmoke(unit);
 
                 if (isSeedler && chaseTarget instanceof Building b && unit.within(b, b.block.size * 4f + 10f)) {
@@ -128,9 +138,7 @@ public class InfectedMeleeAI extends AIController {
 
         if (!invalid(chaseTarget)) {
             hasRoamPoint = false;
-            Teamc goal = steerGoal();
-            moveTo(goal, 5f, 18f);
-            unit.lookAt(goal);
+            approachTarget();
             if (unit.moving() && !isSeedler) SpreadSystem.spawnDaggerSmoke(unit);
 
             if (isSeedler && chaseTarget instanceof Building b && unit.within(b, b.block.size * 4f + 10f)) {

@@ -128,24 +128,14 @@ public class DormantSeedBlock extends Block {
             countdown -= delta() / 60f;
             if (countdown <= 0f && !Vars.net.client()) {
                 hatched = true;
-                tile.setBlock(ModBlocks.spreadMainTree, SpreadSystem.SPREAD_TEAM);
+                tile.setNet(ModBlocks.spreadMainTree, SpreadSystem.SPREAD_TEAM, 0);
             }
         }
 
         @Override
         public void buildConfiguration(Table table) {
-            table.button("Skip Timer", () -> {
-                BaseDialog confirm = new BaseDialog("Skip Countdown?");
-                confirm.cont.add("Wake the Nosoi Heart immediately? Are you sure?").pad(14f).row();
-                confirm.buttons.defaults().size(140f, 50f).pad(6f);
-                confirm.buttons.button("Cancel", confirm::hide);
-                confirm.buttons.button("Are You Sure?", () -> {
-                    configure(Boolean.TRUE);
-                    confirm.hide();
-                    Vars.control.input.config.hideConfig();
-                });
-                confirm.show();
-            }).size(150f, 44f);
+            // Same two-step confirmation as the HUD button (also works in multiplayer)
+            table.button("Skip Timer", SpreadSystem::showSkipDialogs).size(150f, 44f);
         }
 
         @Override

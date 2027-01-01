@@ -34,6 +34,9 @@ import mindustry.entities.bullet.BasicBulletType;
 import mindustry.entities.bullet.BulletType;
 import mindustry.game.EventType.BlockDestroyEvent;
 import mindustry.game.EventType.ClientLoadEvent;
+import mindustry.game.EventType.ServerLoadEvent;
+import mindustry.ui.Styles;
+import mindustry.ui.dialogs.BaseDialog;
 import mindustry.game.EventType.Trigger;
 import mindustry.game.EventType.UnitDestroyEvent;
 import mindustry.game.EventType.WorldLoadEvent;
@@ -231,6 +234,8 @@ public class SpreadSystem {
             }
         });
 
+        Events.on(ServerLoadEvent.class, e -> registerServerHandlers());
+
         Events.on(ClientLoadEvent.class, e -> {
             spreadTheme = loadSoundSafe("spread-theme");
             spreadTalk = loadSoundSafe("spread-talk");
@@ -251,6 +256,8 @@ public class SpreadSystem {
             if (Vars.netClient != null) {
                 Vars.netClient.addPacketHandler("nosoi", SpreadSystem::handleClientPacket);
             }
+            registerServerHandlers();
+            buildSeedTimerHud();
 
             if (Vars.ui != null && Vars.ui.hudGroup != null) {
                 Element hudOverlay = new Element() {
@@ -608,6 +615,11 @@ public class SpreadSystem {
         return true;
     }
 
+    // Roots near a living tree/husk are NOT affected by Purifiers (kill the tree first!)
+    private static boolean isPurifierBlocking(Tile tile) {
+        return isInsideActivePurifier(tile) && !hasLivingAnchorNear(tile);
+    }
+
     public static boolean isInsideActivePurifier(Tile tile) {
         if (tile == null || purifiers.isEmpty()) return false;
         float wx = tile.worldx(), wy = tile.worldy();
@@ -696,6 +708,7 @@ public class SpreadSystem {
                 FloorState st = floorStates.get(t.pos());
                 if (st != null && st.infected) {
                     if (owner != null && !isStrongestPurifierAt(owner, t.worldx(), t.worldy())) continue;
+                    if (hasLivingAnchorNear(t)) continue; // roots next to a living tree can't be purified
                     st.corruption -= 1.2f * dtSec;
                     if (st.corruption <= 0f) clearSingleTile(t, st);
                 }
@@ -782,7 +795,7 @@ public class SpreadSystem {
             if (dest != null && dest.block() == Blocks.air && !dest.solid() && dest.floor() != null && dest.floor().placeableOn
                 && !dest.isDeep() && !isInfectedFloor(dest) && !isInsideActivePurifier(dest)
                 && !isInsideHiveInterior(dest.worldx(), dest.worldy()) && isTrapSpaceClear(dest, 4)) {
-                dest.setBlock(ModBlocks.trapRoot, SPREAD_TEAM);
+                dest.setNet(ModBlocks.trapRoot, SPREAD_TEAM, 0);
                 return;
             }
         }
@@ -1059,7 +1072,7 @@ public class SpreadSystem {
             Tile dest = Vars.world.tile(b.tileX() + Mathf.random(-offset - 1, offset + 1), b.tileY() + Mathf.random(-offset - 1, offset + 1));
             if (dest != null && dest.block() == Blocks.air && !dest.solid() && dest.floor() != null && dest.floor().placeableOn
                 && !dest.isDeep() && canSpreadHere(dest) && isSpaceClearForNormalTree(dest, 4)) {
-                dest.setBlock(ModBlocks.spreadTree, SPREAD_TEAM);
+                dest.setNet(ModBlocks.spreadTree, SPREAD_TEAM, 0);
                 SpreadTreeBlock.spreadGrowEffect.at(dest.worldx(), dest.worldy());
                 return true;
             }
@@ -1142,7 +1155,7 @@ public class SpreadSystem {
         int sz = Math.max(1, Math.min(5, b.block.size));
         float oldMaxHp = Math.max(100f, b.maxHealth);
 
-        center.setBlock(ModBlocks.getHuskForSize(sz), SPREAD_TEAM);
+        center.setNet(ModBlocks.getHuskForSize(sz), SPREAD_TEAM, 0);
         if (center.build instanceof InfectedHuskBuild hb) {
             hb.maxHealth = oldMaxHp;
             hb.health = oldMaxHp;
@@ -1481,7 +1494,7 @@ public class SpreadSystem {
                 Tile dest = Vars.world.tile(waveOrigin.x + Mathf.random(-2, 2), waveOrigin.y + Mathf.random(-2, 2));
                 if (dest != null && dest.block() == Blocks.air && !dest.solid() && dest.floor() != null && dest.floor().placeableOn
                     && !dest.isDeep() && canSpreadHere(dest) && isSpaceClearForNormalTree(dest, 5)) {
-                    dest.setBlock(ModBlocks.spreadTree, SPREAD_TEAM);
+                    dest.setNet(ModBlocks.spreadTree, SPREAD_TEAM, 0);
                     SpreadTreeBlock.spreadGrowEffect.at(dest.worldx(), dest.worldy());
                     break;
                 }
@@ -1658,7 +1671,7 @@ public class SpreadSystem {
     }
 
     public static boolean canSpreadHere(Tile tile) {
-        if (tile == null || isInsideActivePurifier(tile)) return false;
+        if (tile == null || isPurifierBlocking(tile)) return false;
         if (tile.solid() && tile.build == null && !canRootsErase(tile.block())) return false;
         return true;
     }
@@ -1693,11 +1706,11 @@ public class SpreadSystem {
 
     private static boolean infectTileInternal(Tile tile, float initialCorruption, boolean playSound, float graceSec, boolean ignoreCap) {
         if (tile == null || tile.floor() == null || !tile.floor().placeableOn || tile.isDeep()) return false;
-        if (!ignoreCap && (infectedCount >= MAX_INFECTED_FLOORS || isInsideActivePurifier(tile))) return false;
+        if (!ignoreCap && (infectedCount >= MAX_INFECTED_FLOORS || isPurifierBlocking(tile))) return false;
 
         if (!Vars.net.client() && tile.block() != Blocks.air && tile.build == null) {
             if (canRootsErase(tile.block())) {
-                tile.setBlock(Blocks.air);
+                tile.setNet(Blocks.air, Team.derelict, 0);
             } else if (tile.solid()) {
                 return false; // Never infect or overwrite unbreakable StaticWall / Cliff!
             }
@@ -1814,11 +1827,11 @@ public class SpreadSystem {
             if (!Vars.net.client() && st.ageSec >= 60f && tile.block() == Blocks.air && Mathf.chance(0.018f)) {
                 if (findNearestTreeInRange(tile.worldx(), tile.worldy(), 8.5f * 8f) != null) {
                     if (mainTrees.size >= 2 && healRoots.size < MAX_HEAL_ROOTS && Mathf.chance(0.28f) && isHealRootSpaceClear(tile, 5)) {
-                        tile.setBlock(ModBlocks.healRoot, SPREAD_TEAM);
+                        tile.setNet(ModBlocks.healRoot, SPREAD_TEAM, 0);
                     } else if (turrets.size < MAX_TURRETS && Mathf.chance(0.5f) && isTurretSpaceClear(tile, 3)) {
-                        tile.setBlock(ModBlocks.spreadTurret1, SPREAD_TEAM);
+                        tile.setNet(ModBlocks.spreadTurret1, SPREAD_TEAM, 0);
                     } else if (seedPods.size < MAX_SEED_PODS && isSeedPodSpaceClear(tile, 3)) {
-                        tile.setBlock(ModBlocks.seedPod, SPREAD_TEAM);
+                        tile.setNet(ModBlocks.seedPod, SPREAD_TEAM, 0);
                     }
                 }
             }
@@ -1860,7 +1873,7 @@ public class SpreadSystem {
         }
 
         if (tip != null && tip.block() == Blocks.air && !isInsideHiveInterior(tip.worldx(), tip.worldy()) && isTrapSpaceClear(tip, 4)) {
-            tip.setBlock(ModBlocks.trapRoot, SPREAD_TEAM);
+            tip.setNet(ModBlocks.trapRoot, SPREAD_TEAM, 0);
         }
     }
 
@@ -1890,6 +1903,76 @@ public class SpreadSystem {
             if (diff < 22f) best = Math.max(best, (1f - diff / 22f) * (1f - hw.age / hw.duration));
         }
         return best;
+    }
+
+    // ---------- Seed timer HUD + skip (works in singleplayer, host and dedicated servers) ----------
+    private static boolean serverHandlersRegistered = false;
+
+    private static void registerServerHandlers() {
+        if (serverHandlersRegistered || Vars.netServer == null) return;
+        serverHandlersRegistered = true;
+        Vars.netServer.addPacketHandler("nosoi-skip", (player, content) -> skipAllSeedTimers());
+    }
+
+    public static void skipAllSeedTimers() {
+        for (int i = 0; i < dormantSeeds.size; i++) {
+            DormantSeedBuild d = dormantSeeds.get(i);
+            if (d != null && d.isValid()) d.countdown = 0f;
+        }
+    }
+
+    private static void requestSkipSeedTimers() {
+        if (Vars.net.client()) Call.serverPacketReliable("nosoi-skip", "1");
+        else skipAllSeedTimers();
+    }
+
+    public static float minSeedCountdown() {
+        float min = Float.MAX_VALUE;
+        for (int i = 0; i < dormantSeeds.size; i++) {
+            DormantSeedBuild d = dormantSeeds.get(i);
+            if (d != null && d.isValid()) min = Math.min(min, d.countdown);
+        }
+        return min == Float.MAX_VALUE ? 0f : min;
+    }
+
+    private static String fmtTime(float sec) {
+        int t = Math.max(0, Mathf.ceil(sec));
+        return (t / 60) + ":" + (t % 60 < 10 ? "0" : "") + (t % 60);
+    }
+
+    // Two confirmation windows before skipping.
+    public static void showSkipDialogs() {
+        BaseDialog first = new BaseDialog("Skip the timer?");
+        first.cont.add("Do you want to skip the Nosoi Seed countdown?").pad(14f).row();
+        first.buttons.defaults().size(160f, 50f).pad(6f);
+        first.buttons.button("Cancel", first::hide);
+        first.buttons.button("Continue", () -> {
+            first.hide();
+            BaseDialog second = new BaseDialog("Are you sure?");
+            second.cont.add("The Nosoi Heart will wake up IMMEDIATELY.\nThis cannot be undone!").pad(14f).row();
+            second.buttons.defaults().size(160f, 50f).pad(6f);
+            second.buttons.button("No, go back", second::hide);
+            second.buttons.button("Yes, wake it!", () -> {
+                second.hide();
+                requestSkipSeedTimers();
+            });
+            second.show();
+        });
+        first.show();
+    }
+
+    private static void buildSeedTimerHud() {
+        if (Vars.ui == null || Vars.ui.hudGroup == null) return;
+        Vars.ui.hudGroup.fill(t -> {
+            t.name = "nosoi-seed-timer";
+            t.top().left().marginTop(170f).marginLeft(6f);
+            t.visible(() -> Vars.state.isGame() && !dormantSeeds.isEmpty() && Vars.ui.hudfrag.shown);
+            t.table(Styles.black6, inner -> {
+                inner.margin(6f);
+                inner.label(() -> "[#b82525]Nosoi hatches in " + fmtTime(minSeedCountdown()) + "[]").padRight(8f);
+                inner.button("Skip", Styles.defaultt, SpreadSystem::showSkipDialogs).size(70f, 34f);
+            });
+        });
     }
 
     private static TextureRegion infectedVentSprite;
@@ -2119,7 +2202,7 @@ public class SpreadSystem {
                 if (t != null && t != center && t.build instanceof SpreadTreeBuild) t.build.kill();
             }
         }
-        center.setBlock(ModBlocks.spreadMainTree, SPREAD_TEAM);
+        center.setNet(ModBlocks.spreadMainTree, SPREAD_TEAM, 0);
         if (center.build instanceof SpreadMainTreeBuild mb) mb.skipEntranceAnim();
         SpreadTreeBlock.spreadGrowEffect.at(center.worldx(), center.worldy());
     }

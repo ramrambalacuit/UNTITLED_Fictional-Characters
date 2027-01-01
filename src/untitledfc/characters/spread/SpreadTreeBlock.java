@@ -296,7 +296,7 @@ public class SpreadTreeBlock extends Block {
                     && SpreadSystem.canSpreadHere(dest)
                     && SpreadSystem.isInfectedFloor(dest)
                     && SpreadSystem.isSpaceClearForNormalTree(dest, treeTileSpacing)) {
-                    dest.setBlock(block, SpreadSystem.SPREAD_TEAM);
+                    dest.setNet(block, SpreadSystem.SPREAD_TEAM, 0);
                     spreadGrowEffect.at(dest.worldx(), dest.worldy());
                     return;
                 }

@@ -44,8 +44,13 @@ public class NosoiObjectives {
     // Objective is shown as soon as a Nosoi Seed exists (countdown), not only after it hatches.
     public static void ensureObjective() {
         if (Vars.state != null && Vars.state.rules != null && activeObjective == null && !Vars.net.client()) {
+            // Reuse the one from a loaded save instead of adding a duplicate
+            for (MapObjective o : Vars.state.rules.objectives) {
+                if (o instanceof DestroyMainTreesObjective d) { activeObjective = d; return; }
+            }
             activeObjective = new DestroyMainTreesObjective();
             Vars.state.rules.objectives.add(activeObjective);
+            if (Vars.net.server()) Call.setRules(Vars.state.rules); // show it to multiplayer clients too
         }
     }
 
@@ -59,7 +64,10 @@ public class NosoiObjectives {
         if (!Vars.net.client() && Vars.state.rules.winWave > 0
             && (!SpreadSystem.mainTrees.isEmpty() || !SpreadSystem.dormantSeeds.isEmpty() || !SpreadSystem.normalTrees.isEmpty())) {
             Vars.state.rules.winWave = 0;
+            if (Vars.net.server()) Call.setRules(Vars.state.rules);
         }
+        // Nothing to win/lose unless Nosoi is actually in this game (no core + no Nosoi must NOT end the game!)
+        if (!awakened && SpreadSystem.dormantSeeds.isEmpty()) return;
         if (Vars.net.client() || Vars.state.isEditor() || !Vars.state.rules.canGameOver || Vars.state.gameOver) return;
 
         // Win: Nosoi woke up, and all Main Trees + Dormant Seeds + trees are destroyed!

@@ -51,7 +51,6 @@ import mindustry.world.Block;
 import mindustry.world.Tile;
 import mindustry.world.blocks.defense.Wall;
 import mindustry.world.blocks.defense.turrets.Turret;
-import mindustry.world.blocks.environment.Boulder;
 import mindustry.world.blocks.environment.Prop;
 import mindustry.world.blocks.environment.SeaBush;
 import mindustry.world.blocks.environment.StaticTree;
@@ -1670,7 +1669,7 @@ public class SpreadSystem {
     // Strict whitelist: ONLY boulders/props, trees, and pines — NEVER StaticWall or Cliff!
     private static boolean canRootsErase(Block b) {
         if (b instanceof StaticWall && !(b instanceof StaticTree)) return false;
-        return b instanceof StaticTree || b instanceof TreeBlock || b instanceof Boulder || b instanceof SeaBush;
+        return b instanceof StaticTree || b instanceof TreeBlock || b instanceof Prop || b instanceof SeaBush;
     }
 
     private static boolean infectTileInternal(Tile tile, float initialCorruption, boolean playSound, float graceSec, boolean ignoreCap) {

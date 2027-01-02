@@ -77,14 +77,12 @@ public class InfectedMeleeAI extends AIController {
     public void updateMovement() {
         if (unit == null) return;
 
-        // 1. Finish prey caught by Trap Roots
         Unit trapPrey = SpreadSystem.getTrapPingTargetNear(unit.x, unit.y, 260f);
         if (trapPrey != null) {
             chaseAndEngage(trapPrey);
             return;
         }
 
-        // 2. Defend nearby friendly trees under attack
         if (SpreadSystem.hasDefenseAlertNear(unit.x, unit.y, 440f)) {
             Vec2 alert = SpreadSystem.getDefenseAlertPos();
             Unit intruder = Units.closestEnemy(unit.team, alert.x, alert.y, 130f, u -> u.isGrounded() || isMace());
@@ -96,7 +94,6 @@ public class InfectedMeleeAI extends AIController {
             return;
         }
 
-        // 3. Strategic Hive Raid target (already scored for weak spots & low turret coverage)
         if (SpreadSystem.isRaiding(unit)) {
             Teamc raidTarget = SpreadSystem.getRaidTargetForUnit(unit);
             if (raidTarget != null) {
@@ -106,14 +103,12 @@ public class InfectedMeleeAI extends AIController {
             SpreadSystem.onRaidUnitIdle(unit);
         }
 
-        // 4. Opportunistic smart target scan (avoids killboxes & walls when weak targets exist)
         Teamc smartTarget = findLocalSmartTarget();
         if (smartTarget != null) {
             chaseAndEngage(smartTarget);
             return;
         }
 
-        // 5. Patrol around nearest tree and spread roots
         Building tree = SpreadSystem.findNearestTree(unit.x, unit.y);
         if (tree != null) {
             float orbitAng = (unit.id * 47f + Time.time * 0.45f) % 360f;
@@ -126,7 +121,6 @@ public class InfectedMeleeAI extends AIController {
     private Teamc findLocalSmartTarget() {
         Building weak = SpreadSystem.findWeakSpotBuilding(unit.x, unit.y, AGRO_SCAN_RANGE + 80f, Mathf.mod(unit.id, 2));
 
-        // Seedlers prefer sneaking past units to infect buildings unless a grounded unit is isolated/close
         if (isSeedler()) {
             Unit closeHost = Units.closestEnemy(unit.team, unit.x, unit.y, 96f,
                 u -> u.isGrounded() && SpreadSystem.canAcceptMoreSeedlers(u) && !SpreadSystem.isKillzoneAt(u.x, u.y));
@@ -206,7 +200,6 @@ public class InfectedMeleeAI extends AIController {
             return;
         }
 
-        // Stuck detection: flip preferred flank direction if blocked in a corner
         stuckTimer += Time.delta / 60f;
         if (stuckTimer >= 0.85f) {
             stuckTimer = 0f;
@@ -247,7 +240,7 @@ public class InfectedMeleeAI extends AIController {
                     blockedTerrain = true;
                     break;
                 }
-                if (t.build != null && t.build.team != unit.team && t.build.solid()) {
+                if (t.build != null && t.build.team != unit.team && t.build.block.solid) {
                     if (goalTarget instanceof Building gb && t.build == gb) break;
                     hitBuilding = t.build;
                     break;
@@ -274,7 +267,6 @@ public class InfectedMeleeAI extends AIController {
             }
         }
 
-        // Only bash a wall if completely boxed in and no open flank exists
         if (bestScore < -320f && directBlocker != null && directBlocker.isValid()) {
             if (isMace() || SpreadSystem.countTurretsNear(directBlocker.x, directBlocker.y, 72f) <= 1) {
                 chaseAndEngage(directBlocker);
@@ -282,7 +274,6 @@ public class InfectedMeleeAI extends AIController {
             }
         }
 
-        // Anti-splash spacing push away from stacked allies
         Vec2 sep = TmpVec.setZero();
         Units.nearby(unit.team, unit.x, unit.y, 16f, ally -> {
             if (ally != unit && !ally.dead && ally.isGrounded()) {
@@ -297,7 +288,6 @@ public class InfectedMeleeAI extends AIController {
         unit.movePref(TmpMove.set(moveX, moveY));
         unit.rotation = Angles.moveToward(unit.rotation, Angles.angle(moveX, moveY), unit.type.rotateSpeed * Time.delta);
 
-        // Spread roots occasionally as units march
         if (!Vars.net.client() && Mathf.chanceDelta(0.015)) {
             Tile cur = Vars.world.tileWorld(unit.x, unit.y);
             if (cur != null && !cur.solid() && !SpreadSystem.isInfectedFloor(cur) && SpreadSystem.canSpreadHere(cur)) {

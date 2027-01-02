@@ -96,8 +96,7 @@ public class FireTurrets {
 
     public static void load() {
         morningStarShoot = loadSoundSafe("morningStar-shoot");
-        conflagStart = loadSoundSafe("conflagaration-flameStart");
-        if (conflagStart == null) conflagStart = loadSoundSafe("conflagration-flameStart");
+        conflagStart = loadSoundSafe("conflagration-flameStart");
         conflagLoop = loadSoundSafe("conflagration-flameLoop");
 
         morningStar = new MorningStarTurret("morning-star");
@@ -120,6 +119,7 @@ public class FireTurrets {
 
     public static class MorningStarTurret extends ItemTurret {
         public TextureRegion heatSprite;
+        public TextureRegion baseRegion;
 
         public MorningStarTurret(String name) {
             super(name);
@@ -208,6 +208,8 @@ public class FireTurrets {
                 uiIcon = body;
                 fullIcon = body;
             }
+            baseRegion = Core.atlas.find(name + "-base");
+            if (!baseRegion.found()) baseRegion = Core.atlas.find("block-" + size);
             heatSprite = findTex("morningStar-heat");
             fireBombRegion = findTex("fire-bomb");
             fireExplosionRegion = findTex("fire-explosion");
@@ -260,7 +262,6 @@ public class FireTurrets {
                 shrinkAmt = 1f;
                 if (!Vars.headless) {
                     if (morningStarShoot != null) morningStarShoot.at(x, y);
-                    else Sounds.artillery.at(x, y);
                 }
             }
 
@@ -300,6 +301,7 @@ public class FireTurrets {
 
     public static class ConflagrationTurret extends ItemTurret {
         public TextureRegion heatSprite;
+        public TextureRegion baseRegion;
 
         public ConflagrationTurret(String name) {
             super(name);
@@ -388,6 +390,8 @@ public class FireTurrets {
                 uiIcon = body;
                 fullIcon = body;
             }
+            baseRegion = Core.atlas.find(name + "-base");
+            if (!baseRegion.found()) baseRegion = Core.atlas.find("block-" + size);
             heatSprite = findTex("conflagration-heat");
         }
 

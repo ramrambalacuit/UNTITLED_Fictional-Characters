@@ -142,7 +142,6 @@ public class FireTurrets {
         return fallback;
     }
 
-    // Colored explosion matching the firing bullet's hitColor
     public static final Effect realisticFireExplosion = new Effect(48f, 140f, e -> {
         float t = e.fin();
         float lifeScale = t < 0.25f ? (t / 0.25f) : Mathf.clamp(1f - (t - 0.25f) / 0.75f, 0f, 1f);
@@ -173,7 +172,6 @@ public class FireTurrets {
         Draw.reset();
     });
 
-    // Subtle rising smoke puff for the blurry orbital bomb arc
     public static final Effect orbitalSmokeTrail = new Effect(24f, 60f, e -> {
         Draw.z(Layer.effect - 0.05f);
         Draw.color(Color.valueOf("3b3432"), e.color, 0.25f * e.fout());
@@ -182,7 +180,6 @@ public class FireTurrets {
         Draw.reset();
     });
 
-    // 3 overlaid vanilla Scorch flame cones for Conflagration's full stream
     private static Effect makeTripleScorchEffect(Color coreColor, Color midColor, Color darkColor) {
         return new Effect(36f, 235f, e -> {
             Draw.color(coreColor, midColor, darkColor, e.fin());
@@ -215,15 +212,15 @@ public class FireTurrets {
     public static class OrbitalBulletType extends BulletType {
         public float fallSoundDurationTicks = 2.7f * 60f;
         public float minFlightTicks = 190f;
-        public float lockBeforeImpactTicks = 30f; // Locks 0.5s before landing
+        public float lockBeforeImpactTicks = 30f;
         public float puddleLingerTicks = 7.5f * 60f;
-        public float puddleRadius = 24f; // 3 tiles
+        public float puddleRadius = 24f;
         public float puddleDps = 5f;
 
         public OrbitalBulletType(float speed, float splashDmg, Color clr) {
             super(speed, 0f);
             splashDamage = splashDmg;
-            splashDamageRadius = 28f; // 3.5 tiles base
+            splashDamageRadius = 28f;
             scaledSplashDamage = true;
 
             collides = false;
@@ -350,7 +347,6 @@ public class FireTurrets {
         public void draw(Bullet b) {
             if (!(b.data instanceof OrbitalData data)) return;
 
-            // Ground landing indicator: two counter-rotating squares at the target spot
             Draw.z(Layer.groundUnit - 0.5f);
             float lockAlpha = data.locked ? 0.92f : 0.62f;
             float outerRad = (8f + 12f * b.fout()) * (data.locked ? 0.9f : 1f);
@@ -363,7 +359,6 @@ public class FireTurrets {
             Draw.alpha(lockAlpha);
             Lines.square(data.tx, data.ty, innerRad, -Time.time * 3.1f + 45f);
 
-            // Blurry glowing fire-bomb launching up out of sight and dropping back in
             float arcSin = Mathf.sin(b.fin() * Mathf.PI);
             float vis = Mathf.clamp(1f - arcSin * 1.35f, 0f, 1f);
             if (vis > 0.02f && fireBombRegion != null && fireBombRegion.found()) {
@@ -399,7 +394,7 @@ public class FireTurrets {
             reload = 220f;
             recoil = 2.4f;
             rotateSpeed = 4.2f;
-            shootY = 6f;
+            shootY = 0f; // Center mortar pit
             targetAir = false;
             targetGround = true;
             ammoPerShot = 2;
@@ -408,9 +403,19 @@ public class FireTurrets {
             shootCone = 25f;
             shootSound = Sounds.shootArtillery;
             heatColor = Color.valueOf("ff6b1a");
-            drawer = new DrawTurret();
             consumePower(8f);
             requirements(Category.turret, with(Items.copper, 45, Items.lead, 35, Items.graphite, 30, Items.metaglass, 80));
+
+            // Shrinking/compressing recoil for center pit
+            drawer = new DrawTurret() {
+                @Override
+                public void drawTurret(Turret block, TurretBuild build) {
+                    float w = block.region.width * block.region.scl();
+                    float h = block.region.height * block.region.scl();
+                    float shrink = 1f - build.curRecoil * 0.16f;
+                    Draw.rect(block.region, build.x, build.y, w * shrink, h * shrink, build.drawrot());
+                }
+            };
 
             shoot = new ShootSpread(3, 0f) {{
                 shotDelay = 14f;
@@ -456,9 +461,9 @@ public class FireTurrets {
             health = 2100;
             range = 220f;
             reload = 4f;
-            recoil = 1.0f;
+            recoil = 1.8f;
             rotateSpeed = 4.8f;
-            shootY = 4f;
+            shootY = 12f; // Front middle hose between the two side fuel tanks
             shootCone = 28f;
             inaccuracy = 4f;
             targetAir = true;
@@ -468,17 +473,8 @@ public class FireTurrets {
             liquidCapacity = 60f;
             shootSound = Sounds.shootFlame;
             heatColor = Color.valueOf("ff6b1a");
+            drawer = new DrawTurret();
             requirements(Category.turret, with(Items.copper, 110, Items.lead, 75, Items.graphite, 75, Items.metaglass, 50, Items.silicon, 90));
-
-            drawer = new DrawTurret() {
-                @Override
-                public void drawTurret(Turret block, TurretBuild build) {
-                    float w = block.region.width * block.region.scl();
-                    float h = block.region.height * block.region.scl();
-                    float shrink = 1f - build.curRecoil * 0.14f;
-                    Draw.rect(block.region, build.x, build.y, w * shrink, h * shrink, build.drawrot());
-                }
-            };
 
             ammo(
                 Items.coal, makeFlame(16f, 4, 1.0f, conflagFlameCoal, Pal.lightFlame),

@@ -3,6 +3,7 @@ package untitledfc.characters.spread;
 import arc.Core;
 import arc.Events;
 import arc.audio.Sound;
+import arc.func.Boolf;
 import arc.graphics.Color;
 import arc.graphics.g2d.Draw;
 import arc.graphics.g2d.Fill;
@@ -47,6 +48,7 @@ import mindustry.game.EventType.ServerLoadEvent;
 import mindustry.game.EventType.Trigger;
 import mindustry.game.EventType.UnitDestroyEvent;
 import mindustry.game.EventType.WorldLoadEvent;
+import mindustry.game.Gamemode;
 import mindustry.game.Team;
 import mindustry.gen.Building;
 import mindustry.gen.Call;
@@ -87,6 +89,8 @@ import untitledfc.characters.spread.TrapRootBlock.TrapRootBuild;
 import untitledfc.content.ModBlocks;
 import untitledfc.content.ModStatuses;
 import untitledfc.content.ModUnits;
+
+import java.lang.reflect.Field;
 
 public class SpreadSystem {
     public static final Team SPREAD_TEAM = Team.get(7);
@@ -271,6 +275,7 @@ public class SpreadSystem {
 
             if (Vars.netClient != null) Vars.netClient.addPacketHandler("nosoi", SpreadSystem::handleClientPacket);
             registerServerHandlers();
+            unlockSurvivalWithoutSpawns();
             refreshNosoiSurvivalMaps();
             buildHudOverlayAndCrashUi();
             attachSkipOverlayIfReady();
@@ -443,13 +448,32 @@ public class SpreadSystem {
         });
     }
 
+    private static boolean isNosoiMap(Map m) {
+        if (m == null || m.tags == null) return false;
+        if (m.tags.containsKey("nosoi-map")) return true;
+        String rules = m.tags.get("rules", "");
+        return rules.contains("DestroyMainTreesObjective") || rules.contains("nosoi-awakened");
+    }
+
+    private static void unlockSurvivalWithoutSpawns() {
+        try {
+            Field f = Gamemode.class.getDeclaredField("valid");
+            f.setAccessible(true);
+            Boolf<Map> customValid = m -> m != null && (m.spawns > 0 || m.custom || isNosoiMap(m));
+            f.set(Gamemode.survival, customValid);
+        } catch (Throwable err) {
+            Log.err("Could not hook Gamemode.survival.valid", err);
+        }
+    }
+
     private static void tagEditorNosoiMap() {
         if (Vars.ui == null || Vars.ui.editor == null || !Vars.ui.editor.isShown() || Vars.editor == null) return;
         if (Vars.editor.tags.containsKey("nosoi-map")) return;
         for (Tile t : Vars.editor.tiles()) {
             if (t == null) continue;
             Block b = t.block();
-            if (b == ModBlocks.dormantSeed || b == ModBlocks.spreadMainTree || b == ModBlocks.spreadTree) {
+            if (b == ModBlocks.dormantSeed || b == ModBlocks.spreadMainTree || b == ModBlocks.spreadTree
+                || t.overlay() == ModBlocks.spreadFloor) {
                 Vars.editor.tags.put("nosoi-map", "1");
                 break;
             }
@@ -459,12 +483,7 @@ public class SpreadSystem {
     private static void refreshNosoiSurvivalMaps() {
         if (Vars.maps == null) return;
         for (Map m : Vars.maps.all()) {
-            if (m == null || m.spawns > 0) continue;
-            String rules = m.tags != null ? m.tags.get("rules", "") : "";
-            boolean isNosoi = (m.tags != null && m.tags.containsKey("nosoi-map"))
-                || rules.contains("DestroyMainTreesObjective")
-                || rules.contains("nosoi-awakened");
-            if (isNosoi) {
+            if (m != null && m.spawns <= 0 && (m.custom || isNosoiMap(m))) {
                 m.spawns = 1;
             }
         }
@@ -1622,6 +1641,18 @@ public class SpreadSystem {
 
     private static void buildHudOverlayAndCrashUi() {
         if (Vars.ui == null || Vars.ui.hudGroup == null) return;
+
+        Core.scene.table(dbg -> {
+            dbg.name = "nosoi-debug-hud";
+            dbg.bottom().left().margin(6f);
+            dbg.touchable = Touchable.disabled;
+            dbg.visible(() -> Vars.state.isGame());
+            dbg.table(Styles.black6, inner -> {
+                inner.margin(5f);
+                Label lbl = inner.label(NosoiObjectives::getLiveDebugText).get();
+                lbl.setFontScale(0.82f);
+            });
+        });
 
         hudOverlayElement = new Element() {
             @Override

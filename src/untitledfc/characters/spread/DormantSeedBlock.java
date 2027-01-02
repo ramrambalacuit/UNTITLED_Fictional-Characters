@@ -21,8 +21,8 @@ import untitledfc.content.ModBlocks;
 public class DormantSeedBlock extends Block {
     public TextureRegion heartGlow;
 
-    public DormantSeedBlock() {
-        super("dormant-seed");
+    public DormantSeedBlock(String name) {
+        super(name);
         size = 3;
         health = 999999;
         update = true;
@@ -34,6 +34,10 @@ public class DormantSeedBlock extends Block {
         underBullets = false;
         category = Category.defense;
         buildVisibility = BuildVisibility.sandboxOnly;
+    }
+
+    public DormantSeedBlock() {
+        this("dormant-seed");
     }
 
     @Override
@@ -51,7 +55,7 @@ public class DormantSeedBlock extends Block {
     }
 
     public class DormantSeedBuild extends Building {
-        public float countdown = 600f; // 10 minutes
+        public float countdown = 600f;
         public boolean hatched = false;
 
         @Override
@@ -72,7 +76,7 @@ public class DormantSeedBlock extends Block {
         public boolean canPickup() { return false; }
 
         @Override
-        public void damage(float amount) {} // Unkillable while dormant
+        public void damage(float amount) {}
 
         @Override
         public void updateTile() {

@@ -5,181 +5,329 @@ import arc.math.Mathf;
 import arc.math.geom.Vec2;
 import arc.util.Time;
 import mindustry.Vars;
-import mindustry.ai.Pathfinder;
 import mindustry.entities.Units;
 import mindustry.entities.units.AIController;
+import mindustry.entities.units.WeaponMount;
 import mindustry.gen.Building;
 import mindustry.gen.Teamc;
 import mindustry.gen.Unit;
 import mindustry.world.Tile;
+import mindustry.world.blocks.defense.Wall;
+import mindustry.world.blocks.environment.StaticWall;
+import untitledfc.content.ModUnits;
 
 public class InfectedMeleeAI extends AIController {
-    private static final float AGRO_SCAN_RANGE = 260f;
-    private Teamc chaseTarget;
-    private final Vec2 roamPoint = new Vec2();
-    private float roamTimer = 0f;
-    private boolean hasRoamPoint = false;
-    private Building wallBlocker;
+    private static final float AGRO_SCAN_RANGE = 340f;
+    private static final float DAGGER_SLASH_RANGE = 22f;
+    private static final float DAGGER_LUNGE_DIST = 54f;
+    private static final float MACE_RAM_RANGE = 26f;
 
-    // Finds an enemy solid building (wall, turret...) standing in the straight line to the target.
-    private Building findBlockerToward(Teamc target) {
-        if (target == null) return null;
-        float ang = unit.angleTo(target);
-        float max = Math.min(unit.dst(target), 140f);
-        for (float d = 6f; d < max; d += 6f) {
-            Tile t = Vars.world.tileWorld(unit.x + Angles.trnsx(ang, d), unit.y + Angles.trnsy(ang, d));
-            if (t == null || t.build == null || t.build == target) continue;
-            if (t.build.team != unit.team && t.solid() && t.build.block.targetable) return t.build;
-        }
-        return null;
-    }
+    private static final float[] STEER_ANGLES = {0f, 28f, -28f, 56f, -56f, 88f, -88f, 125f, -125f};
 
-    // Walk toward the target. A wall in the way: attack it when close, otherwise follow the
-    // vanilla flow-field (shared by all units = cheap) which routes AROUND walls like normal ground units.
-    private void approachTarget() {
-        if (timer.get(timerTarget3, 20f)) wallBlocker = findBlockerToward(chaseTarget);
-        if (wallBlocker != null && invalid(wallBlocker)) wallBlocker = null;
-
-        if (wallBlocker == null) {
-            moveTo(chaseTarget, 5f, 18f);
-            unit.lookAt(chaseTarget);
-        } else if (unit.within(wallBlocker, 36f + wallBlocker.block.size * 4f)) {
-            moveTo(wallBlocker, 5f, 18f);
-            unit.lookAt(wallBlocker);
-        } else {
-            pathfind(Pathfinder.fieldCore);
-            faceMovement();
-        }
-    }
-
-    public boolean isAgro() {
-        return SpreadSystem.isRaiding(unit) || (chaseTarget != null && !invalid(chaseTarget));
-    }
+    private float thrustCooldown = 0f;
+    private float ramCooldown = 0f;
+    private float trailTimer = 0f;
+    private float infectPulseTimer = 0f;
+    private float stuckTimer = 0f;
+    private float slideEscapeTimer = 0f;
+    private float lastCheckX = 0f, lastCheckY = 0f;
+    private int flankSign = 1;
+    private boolean flankInit = false;
 
     @Override
-    public float prefSpeed() {
-        return unit.speed() * (isAgro() ? 1.65f : 0.85f);
+    public void updateUnit() {
+        if (unit == null || unit.dead) return;
+        if (!flankInit) {
+            flankInit = true;
+            flankSign = (unit.id % 2 == 0) ? 1 : -1;
+            lastCheckX = unit.x;
+            lastCheckY = unit.y;
+        }
+
+        float dt = Time.delta / 60f;
+        if (thrustCooldown > 0f) thrustCooldown -= dt;
+        if (ramCooldown > 0f) ramCooldown -= dt;
+        if (slideEscapeTimer > 0f) slideEscapeTimer -= dt;
+
+        if (SpreadSystem.isCaughtByTrap(unit)) {
+            unit.vel.scl(0.35f);
+            return;
+        }
+
+        if (isSeedler()) {
+            SpreadSystem.updateSeedlerBehavior(unit);
+            if (SpreadSystem.getLatchedHost(unit) != null) return;
+        } else if (unit.type == ModUnits.infectedDagger) {
+            trailTimer += dt;
+            if (trailTimer >= 0.12f) {
+                trailTimer = 0f;
+                SpreadSystem.spawnDaggerSmoke(unit);
+            }
+        }
+
+        updateMovement();
+        updateWeapons();
+    }
+
+    private boolean isSeedler() {
+        return unit.type == ModUnits.seedler || unit.type == ModUnits.seedler3;
     }
 
     @Override
     public void updateMovement() {
-        if (SpreadSystem.getLatchedHost(unit) != null) return;
+        if (unit == null) return;
 
-        boolean isSeedler = unit.type instanceof SeedlerUnitType;
-        boolean raiding = SpreadSystem.isRaiding(unit);
-
-        // 1. Smart Raid (NO retreat — never retreats even at low HP!)
-        if (raiding) {
-            if (timer.get(timerTarget2, 20f) || invalid(chaseTarget)) {
-                if (isSeedler) {
-                    Unit openHost = Units.closestEnemy(unit.team, unit.x, unit.y, 120f,
-                        u -> u.isGrounded() && SpreadSystem.canAcceptMoreSeedlers(u));
-                    chaseTarget = openHost != null ? openHost : SpreadSystem.getRaidTargetForUnit(unit);
-                } else {
-                    Teamc closeThreat = Units.closestTarget(
-                        unit.team, unit.x, unit.y, 96f,
-                        u -> u.checkTarget(unit.type.targetAir, unit.type.targetGround),
-                        b -> unit.type.targetGround && b.block.targetable
-                    );
-                    chaseTarget = closeThreat != null ? closeThreat : SpreadSystem.getRaidTargetForUnit(unit);
-                }
-            }
-
-            if (!invalid(chaseTarget)) {
-                approachTarget();
-                if (unit.moving() && !isSeedler) SpreadSystem.spawnDaggerSmoke(unit);
-
-                if (isSeedler && chaseTarget instanceof Building b && unit.within(b, b.block.size * 4f + 10f)) {
-                    SpreadSystem.seedlerInfectBuilding(b, Time.delta / 60f);
-                }
-            } else {
-                SpreadSystem.onRaidUnitIdle(unit);
-            }
+        // 1. Finish prey caught by Trap Roots
+        Unit trapPrey = SpreadSystem.getTrapPingTargetNear(unit.x, unit.y, 260f);
+        if (trapPrey != null) {
+            chaseAndEngage(trapPrey);
             return;
         }
 
-        // 2. Injured non-raiding guards retreat to Main Heart / Healing Root to heal!
-        if (!isSeedler && unit.health < unit.maxHealth * 0.45f) {
-            Building healer = SpreadSystem.findNearestHealer(unit.x, unit.y);
-            if (healer != null) {
-                moveTo(healer, 14f, 20f);
-                faceMovement();
+        // 2. Defend nearby friendly trees under attack
+        if (SpreadSystem.hasDefenseAlertNear(unit.x, unit.y, 440f)) {
+            Vec2 alert = SpreadSystem.getDefenseAlertPos();
+            Unit intruder = Units.closestEnemy(unit.team, alert.x, alert.y, 130f, u -> u.isGrounded() || isMace());
+            if (intruder != null) {
+                chaseAndEngage(intruder);
+                return;
+            }
+            steerSmart(alert.x, alert.y, 24f, null);
+            return;
+        }
+
+        // 3. Strategic Hive Raid target (already scored for weak spots & low turret coverage)
+        if (SpreadSystem.isRaiding(unit)) {
+            Teamc raidTarget = SpreadSystem.getRaidTargetForUnit(unit);
+            if (raidTarget != null) {
+                chaseAndEngage(raidTarget);
+                return;
+            }
+            SpreadSystem.onRaidUnitIdle(unit);
+        }
+
+        // 4. Opportunistic smart target scan (avoids killboxes & walls when weak targets exist)
+        Teamc smartTarget = findLocalSmartTarget();
+        if (smartTarget != null) {
+            chaseAndEngage(smartTarget);
+            return;
+        }
+
+        // 5. Patrol around nearest tree and spread roots
+        Building tree = SpreadSystem.findNearestTree(unit.x, unit.y);
+        if (tree != null) {
+            float orbitAng = (unit.id * 47f + Time.time * 0.45f) % 360f;
+            float ox = tree.x + Angles.trnsx(orbitAng, 42f);
+            float oy = tree.y + Angles.trnsy(orbitAng, 42f);
+            steerSmart(ox, oy, 10f, null);
+        }
+    }
+
+    private Teamc findLocalSmartTarget() {
+        Building weak = SpreadSystem.findWeakSpotBuilding(unit.x, unit.y, AGRO_SCAN_RANGE + 80f, Mathf.mod(unit.id, 2));
+
+        // Seedlers prefer sneaking past units to infect buildings unless a grounded unit is isolated/close
+        if (isSeedler()) {
+            Unit closeHost = Units.closestEnemy(unit.team, unit.x, unit.y, 96f,
+                u -> u.isGrounded() && SpreadSystem.canAcceptMoreSeedlers(u) && !SpreadSystem.isKillzoneAt(u.x, u.y));
+            if (closeHost != null) return closeHost;
+            if (weak != null) return weak;
+        }
+
+        Unit nearUnit = Units.closestEnemy(unit.team, unit.x, unit.y, AGRO_SCAN_RANGE, u -> {
+            if (!u.isGrounded()) return false;
+            return isMace() || !SpreadSystem.isKillzoneAt(u.x, u.y);
+        });
+
+        if (nearUnit != null && weak != null) {
+            float uScore = 45f - unit.dst(nearUnit) * 0.14f - SpreadSystem.getDangerAt(nearUnit.x, nearUnit.y) * 18f;
+            float bScore = 52f - unit.dst(weak) * 0.10f - SpreadSystem.getDangerAt(weak.x, weak.y) * 20f;
+            return uScore > bScore ? nearUnit : weak;
+        }
+        return nearUnit != null ? nearUnit : weak;
+    }
+
+    private boolean isMace() {
+        return unit.type == ModUnits.infectedMace;
+    }
+
+    private void chaseAndEngage(Teamc target) {
+        if (target == null) return;
+        float dist = unit.dst(target);
+
+        if (unit.type == ModUnits.infectedDagger) {
+            if (dist <= DAGGER_LUNGE_DIST && dist > 16f && thrustCooldown <= 0f) {
+                thrustCooldown = 2.6f;
+                float ang = unit.angleTo(target);
+                unit.vel.add(Angles.trnsx(ang, 3.2f), Angles.trnsy(ang, 3.2f));
+                SpreadSystem.playThrustSound(unit.x, unit.y);
+            }
+            if (dist <= DAGGER_SLASH_RANGE) {
+                if (target instanceof Unit tu && !tu.dead) {
+                    tu.damage(26f * (Time.delta / 60f));
+                    SpreadSystem.applyUnitCorruption(tu, 0.25f * (Time.delta / 60f));
+                } else if (target instanceof Building tb && tb.isValid()) {
+                    tb.damage(22f * (Time.delta / 60f));
+                    SpreadSystem.addBuildingInfection(tb, 0.9f * (Time.delta / 60f));
+                }
+            }
+        } else if (isMace()) {
+            if (dist <= MACE_RAM_RANGE && ramCooldown <= 0f) {
+                ramCooldown = 1.15f;
+                float ang = unit.angleTo(target);
+                if (target instanceof Unit tu && !tu.dead) {
+                    tu.damage(75f);
+                    tu.vel.add(Angles.trnsx(ang, 2.8f), Angles.trnsy(ang, 2.8f));
+                    SpreadSystem.applyUnitCorruption(tu, 0.6f);
+                } else if (target instanceof Building tb && tb.isValid()) {
+                    tb.damage(95f);
+                    SpreadSystem.addBuildingInfection(tb, 1.8f);
+                }
+            }
+        } else if (isSeedler() && target instanceof Building tb && tb.isValid() && dist <= 22f + tb.block.size * 4f) {
+            infectPulseTimer += Time.delta / 60f;
+            if (infectPulseTimer >= 0.25f) {
+                SpreadSystem.seedlerInfectBuilding(tb, infectPulseTimer);
+                infectPulseTimer = 0f;
+            }
+            unit.vel.scl(0.75f);
+            unit.rotation = Angles.moveToward(unit.rotation, unit.angleTo(tb), unit.type.rotateSpeed * Time.delta);
+            return;
+        }
+
+        float stopDist = target instanceof Building b ? (b.block.size * 4f + 8f) : 12f;
+        steerSmart(target.x(), target.y(), stopDist, target);
+    }
+
+    private void steerSmart(float goalX, float goalY, float stopDist, Teamc goalTarget) {
+        float distToGoal = Mathf.dst(unit.x, unit.y, goalX, goalY);
+        if (distToGoal <= stopDist) {
+            unit.rotation = Angles.moveToward(unit.rotation, Angles.angle(unit.x, unit.y, goalX, goalY), unit.type.rotateSpeed * Time.delta);
+            return;
+        }
+
+        // Stuck detection: flip preferred flank direction if blocked in a corner
+        stuckTimer += Time.delta / 60f;
+        if (stuckTimer >= 0.85f) {
+            stuckTimer = 0f;
+            if (Mathf.within(unit.x, unit.y, lastCheckX, lastCheckY, 3.5f)) {
+                flankSign = -flankSign;
+                slideEscapeTimer = 0.75f;
+            }
+            lastCheckX = unit.x;
+            lastCheckY = unit.y;
+        }
+
+        float baseAng = Angles.angle(unit.x, unit.y, goalX, goalY);
+        float dangerWeight = isSeedler() ? 220f : (isMace() ? 65f : 165f);
+        float turretWeight = isSeedler() ? 185f : (isMace() ? 50f : 130f);
+        float wallWeight = isMace() ? 130f : 420f;
+
+        float bestAng = baseAng;
+        float bestScore = -Float.MAX_VALUE;
+        Building directBlocker = null;
+
+        for (int i = 0; i < STEER_ANGLES.length; i++) {
+            float offset = STEER_ANGLES[i] * flankSign;
+            if (slideEscapeTimer > 0f && Math.abs(STEER_ANGLES[i]) < 40f) {
+                offset = (STEER_ANGLES[i] + 75f) * flankSign;
+            }
+            float ang = baseAng + offset;
+
+            float score = (1f - Angles.angleDist(ang, baseAng) / 180f) * 95f;
+            boolean blockedTerrain = false;
+            Building hitBuilding = null;
+
+            for (int step = 1; step <= 3; step++) {
+                float probeDist = step * 16f;
+                float px = unit.x + Angles.trnsx(ang, probeDist);
+                float py = unit.y + Angles.trnsy(ang, probeDist);
+                Tile t = Vars.world.tileWorld(px, py);
+                if (t == null || t.isDeep() || (t.solid() && t.build == null) || (t.block() instanceof StaticWall)) {
+                    blockedTerrain = true;
+                    break;
+                }
+                if (t.build != null && t.build.team != unit.team && t.build.solid()) {
+                    if (goalTarget instanceof Building gb && t.build == gb) break;
+                    hitBuilding = t.build;
+                    break;
+                }
+            }
+
+            if (blockedTerrain) {
+                score -= 900f;
+            } else if (hitBuilding != null) {
+                if (i == 0) directBlocker = hitBuilding;
+                int guardTurrets = SpreadSystem.countTurretsNear(hitBuilding.x, hitBuilding.y, 76f);
+                score -= wallWeight + guardTurrets * 140f;
+                if (hitBuilding.block instanceof Wall) score -= 90f;
+            }
+
+            float lookX = unit.x + Angles.trnsx(ang, 44f);
+            float lookY = unit.y + Angles.trnsy(ang, 44f);
+            score -= SpreadSystem.getDangerAt(lookX, lookY) * dangerWeight;
+            score -= SpreadSystem.countTurretsNear(lookX, lookY, 68f) * turretWeight;
+
+            if (score > bestScore) {
+                bestScore = score;
+                bestAng = ang;
+            }
+        }
+
+        // Only bash a wall if completely boxed in and no open flank exists
+        if (bestScore < -320f && directBlocker != null && directBlocker.isValid()) {
+            if (isMace() || SpreadSystem.countTurretsNear(directBlocker.x, directBlocker.y, 72f) <= 1) {
+                chaseAndEngage(directBlocker);
                 return;
             }
         }
 
-        // 3. Trap Root "fishing rod" ping -> Seedlers & guards rush to neutralize caught prey!
-        Unit caughtPrey = SpreadSystem.getTrapPingTargetNear(unit.x, unit.y, 260f);
-        if (caughtPrey != null && !caughtPrey.dead) {
-            moveTo(caughtPrey, 4f, 16f);
-            unit.lookAt(caughtPrey);
-            if (unit.moving() && !isSeedler) SpreadSystem.spawnDaggerSmoke(unit);
-            return;
-        }
+        // Anti-splash spacing push away from stacked allies
+        Vec2 sep = TmpVec.setZero();
+        Units.nearby(unit.team, unit.x, unit.y, 16f, ally -> {
+            if (ally != unit && !ally.dead && ally.isGrounded()) {
+                float d = Math.max(2f, unit.dst(ally));
+                float push = (16f - d) / 16f;
+                sep.add((unit.x - ally.x) / d * push, (unit.y - ally.y) / d * push);
+            }
+        });
 
-        // 4. Scan for nearby enemies
-        if (timer.get(timerTarget2, 20f) || invalid(chaseTarget)) {
-            if (isSeedler) {
-                Unit openHost = Units.closestEnemy(unit.team, unit.x, unit.y, AGRO_SCAN_RANGE,
-                    u -> u.isGrounded() && SpreadSystem.canAcceptMoreSeedlers(u));
-                chaseTarget = openHost != null ? openHost : Units.closestTarget(
-                    unit.team, unit.x, unit.y, AGRO_SCAN_RANGE,
-                    u -> u.checkTarget(unit.type.targetAir, unit.type.targetGround),
-                    b -> unit.type.targetGround && b.block.targetable
-                );
-            } else {
-                chaseTarget = Units.closestTarget(
-                    unit.team, unit.x, unit.y, AGRO_SCAN_RANGE,
-                    u -> u.checkTarget(unit.type.targetAir, unit.type.targetGround),
-                    b -> unit.type.targetGround && b.block.targetable
-                );
+        float moveX = Angles.trnsx(bestAng, unit.speed()) + sep.x * 0.35f;
+        float moveY = Angles.trnsy(bestAng, unit.speed()) + sep.y * 0.35f;
+        unit.movePref(TmpMove.set(moveX, moveY));
+        unit.rotation = Angles.moveToward(unit.rotation, Angles.angle(moveX, moveY), unit.type.rotateSpeed * Time.delta);
+
+        // Spread roots occasionally as units march
+        if (!Vars.net.client() && Mathf.chanceDelta(0.015)) {
+            Tile cur = Vars.world.tileWorld(unit.x, unit.y);
+            if (cur != null && !cur.solid() && !SpreadSystem.isInfectedFloor(cur) && SpreadSystem.canSpreadHere(cur)) {
+                SpreadSystem.infectTile(cur, 0.16f, false);
             }
         }
-
-        if (!invalid(chaseTarget)) {
-            hasRoamPoint = false;
-            approachTarget();
-            if (unit.moving() && !isSeedler) SpreadSystem.spawnDaggerSmoke(unit);
-
-            if (isSeedler && chaseTarget instanceof Building b && unit.within(b, b.block.size * 4f + 10f)) {
-                SpreadSystem.seedlerInfectBuilding(b, Time.delta / 60f);
-            }
-            return;
-        }
-
-        // 5. Hive Mind Defense (non-raiding guards only)
-        if (!isSeedler && SpreadSystem.hasDefenseAlertNear(unit.x, unit.y, 260f)) {
-            moveTo(SpreadSystem.getDefenseAlertPos(), 8f, 20f);
-            faceMovement();
-            if (unit.moving()) SpreadSystem.spawnDaggerSmoke(unit);
-            return;
-        }
-
-        // 6. Calmly roam near nearest living Nosoi tree
-        roamTimer -= Time.delta;
-        if (!hasRoamPoint || roamTimer <= 0f || unit.within(roamPoint, 10f)) {
-            roamTimer = Mathf.random(90f, 180f);
-            Building anchor = SpreadSystem.findNearestTree(unit.x, unit.y);
-            float ax = anchor != null ? anchor.x : unit.x;
-            float ay = anchor != null ? anchor.y : unit.y;
-            roamPoint.set(ax + Mathf.range(56f), ay + Mathf.range(56f));
-            hasRoamPoint = true;
-        }
-        moveTo(roamPoint, 4f, 24f);
-        faceMovement();
     }
 
     @Override
-    public Teamc findMainTarget(float x, float y, float range, boolean air, boolean ground) {
-        // Attack the wall that is blocking the way first
-        if (wallBlocker != null && !invalid(wallBlocker)
-            && unit.within(wallBlocker, range + wallBlocker.block.size * 4f + 6f)) {
-            return wallBlocker;
+    public void updateWeapons() {
+        if (unit == null || !unit.hasWeapons()) return;
+
+        if (isMace()) {
+            Unit airTarget = Units.closestEnemy(unit.team, unit.x, unit.y, 140f, u -> !u.isGrounded());
+            if (airTarget != null) {
+                unit.aim(airTarget);
+                for (WeaponMount mount : unit.mounts) {
+                    mount.aimX = airTarget.x;
+                    mount.aimY = airTarget.y;
+                    mount.shoot = true;
+                }
+                return;
+            }
         }
-        return Units.closestTarget(
-            unit.team, x, y, range,
-            u -> u.checkTarget(air, ground),
-            b -> ground && b.block.targetable
-        );
+
+        for (WeaponMount mount : unit.mounts) {
+            mount.shoot = false;
+        }
     }
+
+    private static final Vec2 TmpVec = new Vec2();
+    private static final Vec2 TmpMove = new Vec2();
 }

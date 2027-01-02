@@ -1,26 +1,35 @@
 package untitledfc.characters.spread;
 
 import arc.Core;
+import arc.Events;
 import arc.audio.Sound;
 import arc.graphics.Color;
 import arc.graphics.g2d.Draw;
 import arc.graphics.g2d.Fill;
+import arc.graphics.g2d.Lines;
 import arc.graphics.g2d.TextureRegion;
 import arc.math.Angles;
 import arc.math.Mathf;
+import arc.struct.Seq;
 import arc.util.Log;
+import arc.util.Time;
+import arc.util.Tmp;
 import mindustry.Vars;
 import mindustry.content.Fx;
 import mindustry.content.Items;
 import mindustry.content.Liquids;
 import mindustry.content.StatusEffects;
 import mindustry.entities.Effect;
+import mindustry.entities.Units;
 import mindustry.entities.bullet.BulletType;
 import mindustry.entities.pattern.ShootSpread;
+import mindustry.game.EventType.ResetEvent;
+import mindustry.game.EventType.Trigger;
+import mindustry.game.Team;
 import mindustry.gen.Building;
 import mindustry.gen.Bullet;
 import mindustry.gen.Sounds;
-import mindustry.graphics.Drawf;
+import mindustry.gen.Unit;
 import mindustry.graphics.Layer;
 import mindustry.graphics.Pal;
 import mindustry.type.Category;
@@ -28,6 +37,7 @@ import mindustry.type.Liquid;
 import mindustry.ui.Bar;
 import mindustry.world.Block;
 import mindustry.world.blocks.defense.turrets.ItemTurret;
+import mindustry.world.blocks.defense.turrets.Turret;
 import mindustry.world.draw.DrawTurret;
 import mindustry.world.meta.Stat;
 import mindustry.world.meta.StatValues;
@@ -37,13 +47,79 @@ import static mindustry.type.ItemStack.with;
 public class FireTurrets {
     public static Block morningStar, conflagration;
 
-    private static TextureRegion fireExplosionRegion;
+    private static TextureRegion fireExplosionRegion, fireBombRegion;
     private static Sound bombSound = Sounds.explosion;
     private static Sound bombFallingSound = Sounds.none;
 
+    private static final Seq<ScorchedZone> scorchedZones = new Seq<>();
+    private static boolean eventsRegistered = false;
+
     public static void load() {
+        registerZoneEvents();
         morningStar = new MorningStarTurret();
         conflagration = new ConflagrationTurret();
+    }
+
+    private static void registerZoneEvents() {
+        if (eventsRegistered) return;
+        eventsRegistered = true;
+
+        Events.on(ResetEvent.class, e -> scorchedZones.clear());
+
+        Events.run(Trigger.update, () -> {
+            if (!Vars.state.isGame() || Vars.state.isPaused() || scorchedZones.isEmpty()) return;
+            for (int i = scorchedZones.size - 1; i >= 0; i--) {
+                ScorchedZone z = scorchedZones.get(i);
+                z.life -= Time.delta;
+                if (z.life <= 0f) {
+                    scorchedZones.remove(i);
+                    continue;
+                }
+                if (!Vars.net.client()) {
+                    float dmg = (z.dps / 60f) * Time.delta;
+                    Units.nearbyEnemies(z.team, z.x, z.y, z.radius, u -> {
+                        if (u.isGrounded() && u.within(z.x, z.y, z.radius)) {
+                            u.damage(dmg);
+                            u.apply(StatusEffects.burning, 60f * 4f);
+                        }
+                    });
+                }
+            }
+        });
+
+        Events.run(Trigger.draw, () -> {
+            if (Vars.headless || !Vars.state.isGame() || scorchedZones.isEmpty()) return;
+            Draw.z(Layer.floor + 0.8f);
+            for (int i = 0; i < scorchedZones.size; i++) {
+                ScorchedZone z = scorchedZones.get(i);
+                float fout = Mathf.clamp(z.life / Math.min(90f, z.maxLife), 0f, 1f);
+                Draw.color(0.08f, 0.04f, 0.03f, 0.45f * fout);
+                Fill.circle(z.x, z.y, z.radius);
+
+                Draw.color(z.color, 0.34f * fout);
+                Fill.circle(z.x, z.y, z.radius * (0.65f + Mathf.absin(Time.time + i * 7f, 6f, 0.12f)));
+
+                Draw.color(z.color, Color.white, 0.3f);
+                Draw.alpha(0.65f * fout);
+                for (int p = 0; p < 5; p++) {
+                    float ang = p * 72f + Time.time * 0.8f + i * 29f;
+                    float dist = z.radius * Mathf.randomSeed(z.seed + p, 0.25f, 0.82f);
+                    Fill.circle(
+                        z.x + Angles.trnsx(ang, dist),
+                        z.y + Angles.trnsy(ang, dist),
+                        (1.4f + Mathf.absin(Time.time + p * 5f, 4f, 1.0f)) * fout
+                    );
+                }
+            }
+            Draw.reset();
+        });
+    }
+
+    private static class ScorchedZone {
+        float x, y, radius, dps, life, maxLife;
+        long seed;
+        Team team;
+        Color color;
     }
 
     private static TextureRegion findTex(String name) {
@@ -66,6 +142,7 @@ public class FireTurrets {
         return fallback;
     }
 
+    // Colored explosion matching the firing bullet's hitColor
     public static final Effect realisticFireExplosion = new Effect(48f, 140f, e -> {
         float t = e.fin();
         float lifeScale = t < 0.25f ? (t / 0.25f) : Mathf.clamp(1f - (t - 0.25f) / 0.75f, 0f, 1f);
@@ -74,7 +151,8 @@ public class FireTurrets {
 
         if (fireExplosionRegion != null && fireExplosionRegion.found()) {
             Draw.z(Layer.effect + 0.01f);
-            Draw.color(1f, 1f, 1f, lifeScale);
+            Tmp.c1.set(e.color).lerp(Color.white, 0.25f * (1f - t)).a(lifeScale);
+            Draw.color(Tmp.c1);
             float sz = (24f + 46f * (t < 0.3f ? t / 0.3f : 1f)) * sizeVar * lifeScale;
             Draw.rect(fireExplosionRegion, e.x, e.y, sz, sz, dir8);
         }
@@ -86,46 +164,66 @@ public class FireTurrets {
         });
 
         Draw.z(Layer.effect + 0.02f);
-        Draw.color(Color.valueOf("fff0a8"), Color.valueOf("d93b00"), t);
+        Tmp.c1.set(e.color).lerp(Color.white, 0.55f);
+        Tmp.c2.set(e.color).mul(0.55f);
+        Draw.color(Tmp.c1, Tmp.c2, t);
         Angles.randLenVectors(e.id + 19L, 10, 4f + e.finpow() * 34f * sizeVar, (vx, vy) -> {
             Fill.circle(e.x + vx, e.y + vy, e.fout() * 3.0f * sizeVar);
         });
         Draw.reset();
     });
 
-    private static Effect makeScorchConeEffect(Color coreColor, Color midColor, Color darkColor) {
-        return new Effect(34f, 190f, e -> {
+    // Subtle rising smoke puff for the blurry orbital bomb arc
+    public static final Effect orbitalSmokeTrail = new Effect(24f, 60f, e -> {
+        Draw.z(Layer.effect - 0.05f);
+        Draw.color(Color.valueOf("3b3432"), e.color, 0.25f * e.fout());
+        Draw.alpha(0.45f * e.fout());
+        Fill.circle(e.x, e.y, 1.5f + e.fin() * 4.2f);
+        Draw.reset();
+    });
+
+    // 3 overlaid vanilla Scorch flame cones for Conflagration's full stream
+    private static Effect makeTripleScorchEffect(Color coreColor, Color midColor, Color darkColor) {
+        return new Effect(36f, 235f, e -> {
             Draw.color(coreColor, midColor, darkColor, e.fin());
-            Angles.randLenVectors(e.id, 10, e.finpow() * 185f, e.rotation, 12f, (x, y) -> {
-                Fill.circle(e.x + x, e.y + y, 0.75f + e.fout() * 2.35f);
+            Angles.randLenVectors(e.id, 10, e.finpow() * 228f, e.rotation, 12f, (x, y) -> {
+                Fill.circle(e.x + x, e.y + y, 0.8f + e.fout() * 2.4f);
+            });
+            Angles.randLenVectors(e.id + 31L, 9, e.finpow() * 215f, e.rotation, 16f, (x, y) -> {
+                Fill.circle(e.x + x, e.y + y, 0.65f + e.fout() * 2.1f);
+            });
+            Angles.randLenVectors(e.id + 67L, 8, e.finpow() * 235f, e.rotation, 8f, (x, y) -> {
+                Fill.circle(e.x + x, e.y + y, 0.9f + e.fout() * 2.6f);
             });
             Draw.reset();
         });
     }
 
-    public static final Effect conflagFlameCoal = makeScorchConeEffect(
+    public static final Effect conflagFlameCoal = makeTripleScorchEffect(
         Pal.lightFlame, Pal.darkFlame, Color.gray
     );
-    public static final Effect conflagFlamePyra = makeScorchConeEffect(
+    public static final Effect conflagFlamePyra = makeTripleScorchEffect(
         Pal.lightPyraFlame, Pal.darkPyraFlame, Color.gray
-    );
-    public static final Effect conflagFlameSpore = makeScorchConeEffect(
-        Color.valueOf("f5baff"), Color.valueOf("a447d6"), Color.gray
     );
 
     public static class OrbitalData {
-        public float tx, ty;
-        public boolean playedFall;
+        public float startX, startY, tx, ty, offX, offY;
+        public Unit target;
+        public boolean locked, playedFall;
     }
 
     public static class OrbitalBulletType extends BulletType {
         public float fallSoundDurationTicks = 2.7f * 60f;
-        public float minFlightTicks = 185f;
+        public float minFlightTicks = 190f;
+        public float lockBeforeImpactTicks = 30f; // Locks 0.5s before landing
+        public float puddleLingerTicks = 7.5f * 60f;
+        public float puddleRadius = 24f; // 3 tiles
+        public float puddleDps = 5f;
 
-        public OrbitalBulletType(float speed, float splashDmg) {
+        public OrbitalBulletType(float speed, float splashDmg, Color clr) {
             super(speed, 0f);
             splashDamage = splashDmg;
-            splashDamageRadius = 44f;
+            splashDamageRadius = 28f; // 3.5 tiles base
             scaledSplashDamage = true;
 
             collides = false;
@@ -138,6 +236,7 @@ public class FireTurrets {
             reflectable = false;
             scaleLife = true;
 
+            hitColor = clr;
             hitSound = Sounds.none;
             hitSoundVolume = 1.0f;
             hitEffect = realisticFireExplosion;
@@ -149,7 +248,7 @@ public class FireTurrets {
             status = StatusEffects.burning;
             statusDuration = 60f * 10f;
             makeFire = true;
-            incendAmount = 6;
+            incendAmount = 5;
             incendChance = 1.0f;
             incendSpread = 16f;
         }
@@ -163,19 +262,61 @@ public class FireTurrets {
             if (b.lifetime < minFlightTicks) {
                 b.lifetime = minFlightTicks;
             }
-            b.vel.set(tx - b.x, ty - b.y).scl(1f / Math.max(1f, b.lifetime));
+            b.vel.setZero();
 
             OrbitalData data = new OrbitalData();
+            data.startX = b.x;
+            data.startY = b.y;
             data.tx = tx;
             data.ty = ty;
+
+            Unit nearest = Units.closestEnemy(b.team, tx, ty, 110f, Unit::isGrounded);
+            if (nearest != null) {
+                data.target = nearest;
+                float ang = Mathf.randomSeed(b.id + 5L, 360f);
+                float err = Mathf.randomSeed(b.id + 13L, 8f, 20f);
+                data.offX = Angles.trnsx(ang, err);
+                data.offY = Angles.trnsy(ang, err);
+            }
             b.data = data;
         }
 
         @Override
         public void update(Bullet b) {
             super.update(b);
-            if (!Vars.headless && b.data instanceof OrbitalData data && !data.playedFall) {
-                if (b.lifetime - b.time <= fallSoundDurationTicks) {
+            if (!(b.data instanceof OrbitalData data)) return;
+
+            float remaining = b.lifetime - b.time;
+            if (remaining <= lockBeforeImpactTicks) {
+                data.locked = true;
+            } else if (data.target != null && data.target.isAdded() && !data.target.dead) {
+                float goalX = data.target.x + data.offX;
+                float goalY = data.target.y + data.offY;
+                data.tx = Mathf.lerpDelta(data.tx, goalX, 0.055f);
+                data.ty = Mathf.lerpDelta(data.ty, goalY, 0.055f);
+
+                float dst = Mathf.dst(data.startX, data.startY, data.tx, data.ty);
+                if (dst > 460f) {
+                    float a = Angles.angle(data.startX, data.startY, data.tx, data.ty);
+                    data.tx = data.startX + Angles.trnsx(a, 460f);
+                    data.ty = data.startY + Angles.trnsy(a, 460f);
+                }
+            }
+
+            b.set(
+                Mathf.lerp(data.startX, data.tx, b.fin()),
+                Mathf.lerp(data.startY, data.ty, b.fin())
+            );
+
+            if (!Vars.headless) {
+                float arcSin = Mathf.sin(b.fin() * Mathf.PI);
+                float vis = Mathf.clamp(1f - arcSin * 1.35f, 0f, 1f);
+                if (vis > 0.12f && b.timer(3, 3f)) {
+                    float arcY = arcSin * 165f;
+                    orbitalSmokeTrail.at(b.x + Mathf.range(2f), b.y + arcY + Mathf.range(2f), 0f, hitColor);
+                }
+
+                if (!data.playedFall && remaining <= fallSoundDurationTicks) {
                     data.playedFall = true;
                     if (bombFallingSound != null && bombFallingSound != Sounds.none) {
                         bombFallingSound.at(data.tx, data.ty, 1f, 0.85f);
@@ -190,10 +331,60 @@ public class FireTurrets {
             if (!Vars.headless && bombSound != null && bombSound != Sounds.none) {
                 bombSound.at(x, y, 1f, hitSoundVolume);
             }
+            if (scorchedZones.size < 40) {
+                ScorchedZone z = new ScorchedZone();
+                z.x = x;
+                z.y = y;
+                z.radius = puddleRadius;
+                z.dps = puddleDps;
+                z.life = puddleLingerTicks;
+                z.maxLife = puddleLingerTicks;
+                z.seed = b.id;
+                z.team = b.team;
+                z.color = hitColor;
+                scorchedZones.add(z);
+            }
         }
 
         @Override
         public void draw(Bullet b) {
+            if (!(b.data instanceof OrbitalData data)) return;
+
+            // Ground landing indicator: two counter-rotating squares at the target spot
+            Draw.z(Layer.groundUnit - 0.5f);
+            float lockAlpha = data.locked ? 0.92f : 0.62f;
+            float outerRad = (8f + 12f * b.fout()) * (data.locked ? 0.9f : 1f);
+            float innerRad = outerRad * 0.58f;
+
+            Lines.stroke(data.locked ? 1.8f : 1.3f);
+            Draw.color(hitColor, lockAlpha);
+            Lines.square(data.tx, data.ty, outerRad, Time.time * 2.2f);
+            Draw.color(hitColor, Color.white, 0.45f);
+            Draw.alpha(lockAlpha);
+            Lines.square(data.tx, data.ty, innerRad, -Time.time * 3.1f + 45f);
+
+            // Blurry glowing fire-bomb launching up out of sight and dropping back in
+            float arcSin = Mathf.sin(b.fin() * Mathf.PI);
+            float vis = Mathf.clamp(1f - arcSin * 1.35f, 0f, 1f);
+            if (vis > 0.02f && fireBombRegion != null && fireBombRegion.found()) {
+                float bx = b.x;
+                float by = b.y + arcSin * 165f;
+                float scale = Mathf.lerp(1.0f, 0.48f, arcSin);
+                float baseSz = 14f * scale;
+                float spin = b.fin() * 360f + (b.id % 4) * 90f;
+
+                Draw.z(Layer.flyingUnit + 1f);
+                Draw.color(hitColor, 0.25f * vis);
+                Draw.rect(fireBombRegion, bx, by, baseSz * 1.55f, baseSz * 1.55f, spin);
+
+                Draw.color(hitColor, Color.white, 0.35f);
+                Draw.alpha(0.42f * vis);
+                Draw.rect(fireBombRegion, bx + Mathf.range(1.4f), by + Mathf.range(1.4f), baseSz * 1.25f, baseSz * 1.25f, spin + 18f);
+
+                Draw.color(1f, 1f, 1f, 0.58f * vis);
+                Draw.rect(fireBombRegion, bx, by, baseSz, baseSz, spin);
+            }
+            Draw.reset();
         }
     }
 
@@ -203,42 +394,44 @@ public class FireTurrets {
             category = Category.turret;
             size = 2;
             health = 960;
-            range = 340f;
+            range = 440f;
             minRange = 64f;
-            reload = 165f;
-            recoil = 2.8f;
+            reload = 220f;
+            recoil = 2.4f;
             rotateSpeed = 4.2f;
             shootY = 6f;
             targetAir = false;
             targetGround = true;
             ammoPerShot = 2;
             maxAmmo = 30;
-            inaccuracy = 5f;
+            inaccuracy = 7f;
             shootCone = 25f;
             shootSound = Sounds.shootArtillery;
             heatColor = Color.valueOf("ff6b1a");
             drawer = new DrawTurret();
-            requirements(Category.turret, with(Items.copper, 95, Items.lead, 70, Items.graphite, 55, Items.titanium, 35));
+            consumePower(8f);
+            requirements(Category.turret, with(Items.copper, 45, Items.lead, 35, Items.graphite, 30, Items.metaglass, 80));
 
             shoot = new ShootSpread(3, 0f) {{
-                shotDelay = 30f;
+                shotDelay = 14f;
             }};
 
             ammo(
-                Items.coal, makeBomb(135f, 38f, 4, 1.0f, 1.0f),
-                Items.pyratite, makeBomb(185f, 46f, 6, 1.0f, 1.1f),
-                Items.blastCompound, makeBomb(250f, 54f, 6, 1.15f, 0.9f)
+                Items.pyratite, makeBomb(55f, 28f, 6, 1.0f, 1.5f, 24f, Pal.lightPyraFlame),
+                Items.blastCompound, makeBomb(80f, 28f * 1.2f, 6, 0.9f, 0.8f, 24f * 1.2f, Color.valueOf("ff5a36"))
             );
         }
 
-        private BulletType makeBomb(float splashDmg, float radius, int mult, float rangeMult, float reloadMult) {
-            return new OrbitalBulletType(4.2f, splashDmg) {{
+        private BulletType makeBomb(float splashDmg, float radius, int mult, float reloadMult, float lingerMult, float zoneRad, Color clr) {
+            return new OrbitalBulletType(4.2f, splashDmg, clr) {{
                 splashDamageRadius = radius;
                 ammoMultiplier = mult;
-                rangeChange = (rangeMult - 1f) * 60f;
                 reloadMultiplier = reloadMult;
-                lifetime = 210f;
-                knockback = 1.4f;
+                puddleLingerTicks = 7.5f * 60f * lingerMult;
+                puddleRadius = zoneRad;
+                puddleDps = 5f;
+                lifetime = 220f;
+                knockback = 1.2f;
             }};
         }
 
@@ -246,6 +439,7 @@ public class FireTurrets {
         public void load() {
             super.load();
             fireExplosionRegion = findTex("fire-explode");
+            fireBombRegion = findTex("fire-bomb");
             bombSound = loadSoundSafe("bomb", Sounds.explosion);
             bombFallingSound = loadSoundSafe("bomb-falling", Sounds.none);
         }
@@ -260,11 +454,11 @@ public class FireTurrets {
             category = Category.turret;
             size = 3;
             health = 2100;
-            range = 175f;
+            range = 220f;
             reload = 4f;
-            recoil = 1.1f;
+            recoil = 1.0f;
             rotateSpeed = 4.8f;
-            shootY = 12f;
+            shootY = 4f;
             shootCone = 28f;
             inaccuracy = 4f;
             targetAir = true;
@@ -274,12 +468,21 @@ public class FireTurrets {
             liquidCapacity = 60f;
             shootSound = Sounds.shootFlame;
             heatColor = Color.valueOf("ff6b1a");
-            drawer = new DrawTurret();
-            requirements(Category.turret, with(Items.copper, 180, Items.lead, 140, Items.graphite, 110, Items.titanium, 85, Items.silicon, 70));
+            requirements(Category.turret, with(Items.copper, 110, Items.lead, 75, Items.graphite, 75, Items.metaglass, 50, Items.silicon, 90));
+
+            drawer = new DrawTurret() {
+                @Override
+                public void drawTurret(Turret block, TurretBuild build) {
+                    float w = block.region.width * block.region.scl();
+                    float h = block.region.height * block.region.scl();
+                    float shrink = 1f - build.curRecoil * 0.14f;
+                    Draw.rect(block.region, build.x, build.y, w * shrink, h * shrink, build.drawrot());
+                }
+            };
 
             ammo(
                 Items.coal, makeFlame(16f, 4, 1.0f, conflagFlameCoal, Pal.lightFlame),
-                Items.sporePod, makeFlame(20f, 5, 1.05f, conflagFlameSpore, Color.valueOf("c96bf2")),
+                Items.sporePod, makeFlame(20f, 5, 1.05f, conflagFlameCoal, Pal.lightFlame),
                 Items.pyratite, makeFlame(27f, 6, 1.15f, conflagFlamePyra, Pal.lightPyraFlame)
             );
         }
@@ -309,10 +512,10 @@ public class FireTurrets {
         }
 
         private BulletType makeFlame(float dmg, int mult, float reloadMult, Effect flameShootEffect, Color hitClr) {
-            return new BulletType(5.3f, dmg) {{
+            return new BulletType(6.4f, dmg) {{
                 ammoMultiplier = mult;
                 reloadMultiplier = reloadMult;
-                lifetime = 35f;
+                lifetime = 36f;
                 hitSize = 9f;
                 pierce = true;
                 pierceBuilding = true;
@@ -365,14 +568,6 @@ public class FireTurrets {
                 super.updateTile();
                 if (isShooting() && hasAmmo() && hadFuel) {
                     liquids.remove(fuelLiquid, (fuelPerSecond / 60f) * edelta());
-                }
-            }
-
-            @Override
-            public void drawSelect() {
-                super.drawSelect();
-                if (liquids.get(fuelLiquid) < 0.5f) {
-                    Drawf.circles(x, y, 14f, Color.valueOf("ff9440"));
                 }
             }
         }

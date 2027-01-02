@@ -1736,8 +1736,8 @@ public class SpreadSystem {
             nosoiSkipBtn.setColor(Color.white);
         }
         nosoiSkipBtn.setBounds(
-            vanillaSkip.getX() + jx,
-            vanillaSkip.getY() + jy,
+            vanillaSkip.getX(Align.bottomLeft) + jx,
+            vanillaSkip.getY(Align.bottomLeft) + jy,
             Math.max(40f, vanillaSkip.getWidth()),
             Math.max(40f, vanillaSkip.getHeight())
         );

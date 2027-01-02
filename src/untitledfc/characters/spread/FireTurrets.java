@@ -3,6 +3,7 @@ package untitledfc.characters.spread;
 import arc.Core;
 import arc.Events;
 import arc.audio.Sound;
+import arc.graphics.Blending;
 import arc.graphics.Color;
 import arc.graphics.g2d.Draw;
 import arc.graphics.g2d.Fill;
@@ -241,6 +242,7 @@ public class FireTurrets {
         public float puddleLingerTicks = 7.5f * 60f;
         public float puddleRadius = 24f;
         public float puddleDps = 5f;
+        public static final float ARC_HEIGHT = 80f;
 
         public OrbitalBulletType(float speed, float splashDmg, Color clr) {
             super(speed, 0f);
@@ -332,9 +334,8 @@ public class FireTurrets {
 
             if (!Vars.headless) {
                 float arcSin = Mathf.sin(b.fin() * Mathf.PI);
-                float vis = Mathf.clamp(1f - arcSin * 1.35f, 0f, 1f);
-                if (vis > 0.12f && b.timer(3, 3f)) {
-                    float arcY = arcSin * 165f;
+                if (b.timer(3, 3f)) {
+                    float arcY = arcSin * ARC_HEIGHT;
                     orbitalSmokeTrail.at(b.x + Mathf.range(2f), b.y + arcY + Mathf.range(2f), 0f, hitColor);
                 }
 
@@ -385,11 +386,14 @@ public class FireTurrets {
             Lines.square(data.tx, data.ty, innerRad, -Time.time * 3.1f + 45f);
 
             float arcSin = Mathf.sin(b.fin() * Mathf.PI);
-            float vis = Mathf.clamp(1f - arcSin * 1.35f, 0f, 1f);
+            float vis = Mathf.clamp(b.fin() * 12f, 0f, 1f);
             if (vis > 0.02f && fireBombRegion != null && fireBombRegion.found()) {
+                Draw.z(Layer.groundUnit - 0.4f);
+                Draw.color(0f, 0f, 0f, 0.3f * vis);
+                Fill.circle(b.x, b.y, 5f * (1f - arcSin * 0.4f));
                 float bx = b.x;
-                float by = b.y + arcSin * 165f;
-                float scale = Mathf.lerp(1.0f, 0.48f, arcSin);
+                float by = b.y + arcSin * ARC_HEIGHT;
+                float scale = 1f + arcSin * 0.35f;
                 float baseSz = 14f * scale;
                 float spin = b.fin() * 360f + (b.id % 4) * 90f;
 
@@ -411,6 +415,7 @@ public class FireTurrets {
     public static class MorningStarTurret extends ItemTurret {
         public MorningStarTurret() {
             super("morningStar");
+            localizedName = "Morning Star";
             category = Category.turret;
             size = 2;
             health = 960;
@@ -429,6 +434,7 @@ public class FireTurrets {
             shootSound = Sounds.shootArtillery;
             heatColor = Color.valueOf("ff6b1a");
             consumePower(8f);
+            coolant = consumeCoolant(0.2f);
             requirements(Category.turret, with(Items.copper, 45, Items.lead, 35, Items.graphite, 30, Items.metaglass, 80));
 
             drawer = new DrawTurret() {
@@ -438,6 +444,14 @@ public class FireTurrets {
                     float h = block.region.height * block.region.scl();
                     float shrink = 1f - build.curRecoil * 0.16f;
                     Draw.rect(block.region, build.x, build.y, w * shrink, h * shrink, build.drawrot());
+                    if (block.heatRegion != null && block.heatRegion.found() && build.heat > 0.001f) {
+                        Draw.z(Layer.turretHeat);
+                        Draw.color(block.heatColor, build.heat);
+                        Draw.blend(Blending.additive);
+                        Draw.rect(block.heatRegion, build.x, build.y, w * shrink, h * shrink, build.drawrot());
+                        Draw.blend();
+                        Draw.color();
+                    }
                 }
             };
 
@@ -480,6 +494,7 @@ public class FireTurrets {
 
         public ConflagrationTurret() {
             super("conflagration");
+            localizedName = "Conflagration";
             category = Category.turret;
             size = 3;
             health = 2100;
@@ -518,17 +533,11 @@ public class FireTurrets {
             super.setStats();
             stats.remove(Stat.ammo);
             stats.add(Stat.ammo, StatValues.ammo(ammoTypes));
-            stats.add(Stat.input, StatValues.liquid(fuelLiquid, fuelPerSecond, true));
         }
 
         @Override
         public void setBars() {
             super.setBars();
-            addBar("fuel", (ConflagrationBuild b) -> new Bar(
-                () -> fuelLiquid.localizedName + " " + Mathf.round(b.liquids.get(fuelLiquid)) + "/" + (int) liquidCapacity,
-                () -> fuelLiquid.color,
-                () -> b.liquids.get(fuelLiquid) / liquidCapacity
-            ));
         }
 
         private BulletType makeFlame(float dmg, int mult, float reloadMult, Effect flameShootEffect, Color hitClr) {

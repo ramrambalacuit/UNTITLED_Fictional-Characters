@@ -268,7 +268,7 @@ public class FireTurrets {
             drawer = new DrawTurret();
             requirements(Category.turret, with(Items.copper, 180, Items.lead, 140, Items.graphite, 110, Items.titanium, 85, Items.silicon, 70));
 
-            consumesLiquid(fuelLiquid, fuelPerSecond / 60f).optional(false, true);
+            consumeLiquid(fuelLiquid, fuelPerSecond / 60f).optional(false, true);
 
             ammo(
                 Items.coal, makeFlame(16f, 4, 1.0f, conflagFlameCoal, Pal.lightFlame),

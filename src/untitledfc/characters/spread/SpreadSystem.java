@@ -14,7 +14,14 @@ import arc.math.Mathf;
 import arc.math.geom.Rect;
 import arc.math.geom.Vec2;
 import arc.scene.Element;
+import arc.scene.Group;
 import arc.scene.event.Touchable;
+import arc.scene.ui.ImageButton;
+import arc.scene.ui.ImageButton.ImageButtonStyle;
+import arc.scene.ui.Label;
+import arc.scene.ui.ScrollPane;
+import arc.scene.ui.TextButton;
+import arc.scene.ui.layout.Table;
 import arc.struct.IntFloatMap;
 import arc.struct.IntMap;
 import arc.struct.IntSeq;
@@ -27,6 +34,7 @@ import arc.util.Tmp;
 import mindustry.Vars;
 import mindustry.content.Blocks;
 import mindustry.content.StatusEffects;
+import mindustry.core.GameState.State;
 import mindustry.entities.Effect;
 import mindustry.entities.Fires;
 import mindustry.entities.Units;
@@ -43,10 +51,15 @@ import mindustry.game.Team;
 import mindustry.gen.Building;
 import mindustry.gen.Call;
 import mindustry.gen.Groups;
+import mindustry.gen.Icon;
 import mindustry.gen.Sounds;
 import mindustry.gen.Teamc;
+import mindustry.gen.Tex;
 import mindustry.gen.Unit;
 import mindustry.graphics.Layer;
+import mindustry.graphics.Pal;
+import mindustry.maps.Map;
+import mindustry.type.Category;
 import mindustry.ui.Fonts;
 import mindustry.ui.Styles;
 import mindustry.ui.dialogs.BaseDialog;
@@ -125,7 +138,8 @@ public class SpreadSystem {
     private static final float WARN_RANGE = 240f;
 
     public static Sound spreadTheme, spreadTalk, thrustSound, mainDeathSound, eyeChargeSound;
-    public static TextureRegion groundBlobSprite, infectedVentSprite;
+    public static Sound jumpscareHeartbeatSound, jumpscareSound;
+    public static TextureRegion groundBlobSprite, infectedVentSprite, jumpscareSprite;
     private static boolean infectedVentSpriteTried = false;
     public static final TextureRegion[] eyePupil = new TextureRegion[2];
     public static final TextureRegion[] eyeFrame = new TextureRegion[2];
@@ -141,6 +155,7 @@ public class SpreadSystem {
     private static float floorTickTimer = 0f, unitTickTimer = 0f, netSyncTimer = 0f;
     private static float spawnSoundCooldown = 0f, mainTreeKillCooldown = 0f;
     private static float raidCheckTimer = 0f, resurrectTimer = 0f, forestGasTimer = 0f;
+    private static float mapScanTimer = 0f;
 
     private static final Vec2 defenseAlertPos = new Vec2();
     private static float defenseAlertTimer = 0f;
@@ -149,6 +164,8 @@ public class SpreadSystem {
     private static float trapPingTimer = 0f;
     private static Teamc currentRaidTarget = null;
 
+    private static final Seq<DangerZone> dangerZones = new Seq<>();
+    private static final Seq<Teamc> raidCandidates = new Seq<>();
     private static final Seq<HealWave> healWaves = new Seq<>();
     private static final Seq<GasCloud> gasClouds = new Seq<>();
     private static final String[] WORLD_WORD_LIST = {"SEED", "WAKEFULNESS", "SPREAD", "NOSOI", "DECAY"};
@@ -162,9 +179,21 @@ public class SpreadSystem {
     private static float eyeSpawnTimer = 50f, eyeHideGlitchTimer = 0f, eyeHideScreenX = 0f, eyeHideScreenY = 0f;
     private static String flashedWord = null;
     private static float flashedWordTimer = 0f;
+    private static float hatchGlitchTimer = 0f;
     private static final Seq<GlitchSquare> glitchSquares = new Seq<>();
     private static final Seq<EyeTrailSquare> eyeTrailSquares = new Seq<>();
     private static boolean serverHandlersRegistered = false;
+
+    // Vanilla skip button overlay + jumpscare / fake crash / fake loading state
+    private static ImageButton nosoiSkipBtn = null;
+    private static Element hudOverlayElement = null;
+    private static Table fakeCrashPanel = null;
+    private static Label fakeCrashAutoLabel = null;
+    private static float skipGlitchBurstTimer = 0f;
+    private static int jumpscarePhase = 0; // 0=idle, 1=freeze3s, 2=glitch5s, 3=silence2s, 4=stare6s, 5=red0.9s, 6=flicker3.2s, 7=crash, 8=loading
+    private static float jumpscareTimer = 0f;
+    private static boolean jumpscareWasPaused = false;
+    private static boolean jumpscareHeartbeatStarted = false, jumpscareBlastStarted = false;
 
     public static final BulletType miniTurretSpike = new BasicBulletType(5.0f, 9f) {{
         width = 5f; height = 9f; lifetime = 22f;
@@ -195,6 +224,7 @@ public class SpreadSystem {
     public static class SeedlerLatchState { public Unit seedler, host; public float offsetAng, lifeRemaining; }
     public static class AirDiveState { public Unit unit; public Building target; public float timer; }
     public static class TrapCatchState { public Unit unit; public Building trap; public boolean swallowed; public float scaleJitter; }
+    public static class DangerZone { public float x, y, heat, timer; }
     public static class GasCloud {
         public float x, y, radius, age, duration = 3.2f;
         public boolean isExplosionGas, infectionStarted;
@@ -210,12 +240,12 @@ public class SpreadSystem {
         SPREAD_TEAM.color.set(Color.valueOf("4a0606"));
         SPREAD_TEAM.ignoreUnitCap = true;
 
-        // Reset BEFORE blocks load so pre-placed Seeds/Trees on saved maps aren't wiped!
         Events.on(ResetEvent.class, e -> resetWorldState());
 
         Events.on(WorldLoadEvent.class, e -> {
             NosoiObjectives.ensureObjective();
             if (Vars.net.client()) scanExistingRootsOnClient();
+            attachSkipOverlayIfReady();
         });
 
         Events.on(ServerLoadEvent.class, e -> registerServerHandlers());
@@ -226,8 +256,11 @@ public class SpreadSystem {
             thrustSound = loadSoundSafe("infected-dagger-thrust");
             mainDeathSound = loadSoundSafe("spread-main-death");
             eyeChargeSound = loadSoundSafe("spread-eye-charge");
+            jumpscareHeartbeatSound = loadSoundSafe("jumpscare-heartbeat");
+            jumpscareSound = loadSoundSafe("jumpscare");
 
             groundBlobSprite = findSprite("spread-ground");
+            jumpscareSprite = findSprite("jumpscare");
             eyePupil[0] = findSprite("spread-eye-pupil1");
             eyePupil[1] = findSprite("spread-eye-pupil2");
             eyeFrame[0] = findSprite("spread-eye-frame1");
@@ -239,24 +272,9 @@ public class SpreadSystem {
 
             if (Vars.netClient != null) Vars.netClient.addPacketHandler("nosoi", SpreadSystem::handleClientPacket);
             registerServerHandlers();
-            buildSeedTimerHud();
-
-            if (Vars.ui != null && Vars.ui.hudGroup != null) {
-                Element hudOverlay = new Element() {
-                    @Override
-                    public void draw() {
-                        if (!Vars.state.isGame()) return;
-                        float sw = Core.graphics.getWidth(), sh = Core.graphics.getHeight();
-                        if (sw <= 1f || sh <= 1f) return;
-                        drawEyeAndGlitchOnScreen(sw, sh);
-                        drawStretchedWordTaunt(sw, sh);
-                        Draw.reset();
-                    }
-                };
-                hudOverlay.setFillParent(true);
-                hudOverlay.touchable = Touchable.disabled;
-                Vars.ui.hudGroup.addChild(hudOverlay);
-            }
+            refreshNosoiSurvivalMaps();
+            buildHudOverlayAndCrashUi();
+            attachSkipOverlayIfReady();
         });
 
         Events.on(UnitDestroyEvent.class, e -> {
@@ -272,6 +290,8 @@ public class SpreadSystem {
             if (Vars.net.client()) return;
 
             if (u.team == SPREAD_TEAM) {
+                float heatAdd = (u.hasEffect(StatusEffects.burning) || u.hasEffect(StatusEffects.melting)) ? 2.4f : 1.5f;
+                recordDangerZone(u.x, u.y, heatAdd);
                 if (!mainTrees.isEmpty()) {
                     if (u.type == ModUnits.infectedDagger) resurrectQueue.add(new ResurrectEntry(u.x, u.y, false));
                     else if (u.type == ModUnits.infectedMace) resurrectQueue.add(new ResurrectEntry(u.x, u.y, true));
@@ -305,6 +325,17 @@ public class SpreadSystem {
         });
 
         Events.run(Trigger.update, () -> {
+            if (!Vars.headless) {
+                float rawDt = Math.min(0.05f, Core.graphics.getDeltaTime());
+                mapScanTimer += rawDt;
+                if (mapScanTimer >= 0.45f) {
+                    mapScanTimer = 0f;
+                    tagEditorNosoiMap();
+                    refreshNosoiSurvivalMaps();
+                }
+                if (Vars.state.isGame()) attachSkipOverlayIfReady();
+            }
+
             if (!Vars.state.isGame() || Vars.state.isPaused()) {
                 currentFlashAlpha = 0f;
                 stopEyeChargeSound();
@@ -316,9 +347,10 @@ public class SpreadSystem {
             if (mainTreeKillCooldown > 0f) mainTreeKillCooldown -= dtSec;
             if (defenseAlertTimer > 0f) defenseAlertTimer -= dtSec;
             if (trapPingTimer > 0f) trapPingTimer -= dtSec;
+            if (skipGlitchBurstTimer > 0f) skipGlitchBurstTimer -= dtSec;
 
             if (!mainTrees.isEmpty()) NosoiObjectives.markAwakened();
-            else if (!dormantSeeds.isEmpty()) NosoiObjectives.ensureObjective();
+            else if (NosoiObjectives.hasAnyNosoiLeft()) NosoiObjectives.ensureObjective();
 
             if (infectedCount > 0 || !mainTrees.isEmpty() || !normalTrees.isEmpty() || !husks.isEmpty()) {
                 Vars.state.teams.updateActive(SPREAD_TEAM);
@@ -335,8 +367,14 @@ public class SpreadSystem {
             }
 
             if (!Vars.net.client()) {
+                for (int i = dangerZones.size - 1; i >= 0; i--) {
+                    DangerZone dz = dangerZones.get(i);
+                    dz.timer -= dtSec;
+                    if (dz.timer <= 0f) dangerZones.remove(i);
+                }
+
                 raidCheckTimer += dtSec;
-                if (raidCheckTimer >= 12f) {
+                if (raidCheckTimer >= 6f) {
                     raidCheckTimer = 0f;
                     runSmartStrategicTick();
                     NosoiObjectives.updateWinLose();
@@ -406,6 +444,95 @@ public class SpreadSystem {
         });
     }
 
+    private static void tagEditorNosoiMap() {
+        if (Vars.ui == null || Vars.ui.editor == null || !Vars.ui.editor.isShown() || Vars.editor == null) return;
+        if (Vars.editor.tags.containsKey("nosoi-map")) return;
+        for (Tile t : Vars.editor.tiles()) {
+            if (t == null) continue;
+            Block b = t.block();
+            if (b == ModBlocks.dormantSeed || b == ModBlocks.spreadMainTree || b == ModBlocks.spreadTree) {
+                Vars.editor.tags.put("nosoi-map", "1");
+                break;
+            }
+        }
+    }
+
+    private static void refreshNosoiSurvivalMaps() {
+        if (Vars.maps == null) return;
+        for (Map m : Vars.maps.all()) {
+            if (m == null || m.spawns > 0) continue;
+            String rules = m.tags != null ? m.tags.get("rules", "") : "";
+            boolean isNosoi = (m.tags != null && m.tags.containsKey("nosoi-map"))
+                || rules.contains("DestroyMainTreesObjective")
+                || rules.contains("nosoi-awakened");
+            if (isNosoi) {
+                m.spawns = 1;
+            }
+        }
+    }
+
+    public static void triggerHatchEntrance() {
+        if (Vars.headless) return;
+        hatchGlitchTimer = 1.9f;
+        flashedWord = "WAKEFULNESS";
+        flashedWordTimer = 1.45f;
+        for (int i = 0; i < 24; i++) spawnGlitchSquare(false);
+        if (spreadTalk != null) spreadTalk.at(Core.camera.position.x, Core.camera.position.y, 0.92f, 0.95f);
+        Effect.shake(7f, 30f, Core.camera.position.x, Core.camera.position.y);
+    }
+
+    private static void recordDangerZone(float wx, float wy, float heatAdd) {
+        for (int i = 0; i < dangerZones.size; i++) {
+            DangerZone dz = dangerZones.get(i);
+            if (Mathf.within(wx, wy, dz.x, dz.y, 72f)) {
+                dz.x = Mathf.lerp(dz.x, wx, 0.3f);
+                dz.y = Mathf.lerp(dz.y, wy, 0.3f);
+                dz.heat = Math.min(8f, dz.heat + heatAdd);
+                dz.timer = 75f;
+                return;
+            }
+        }
+        if (dangerZones.size >= 40) dangerZones.remove(0);
+        DangerZone dz = new DangerZone();
+        dz.x = wx; dz.y = wy; dz.heat = heatAdd; dz.timer = 75f;
+        dangerZones.add(dz);
+    }
+
+    public static float getDangerAt(float wx, float wy) {
+        float danger = 0f;
+        for (int i = 0; i < dangerZones.size; i++) {
+            DangerZone dz = dangerZones.get(i);
+            float d = Mathf.dst(wx, wy, dz.x, dz.y);
+            if (d < 110f) danger += dz.heat * (1f - d / 110f);
+        }
+        for (int i = 0; i < purifiers.size; i++) {
+            PurifierBuild p = purifiers.get(i);
+            if (p != null && p.isValid() && p.isActiveDome()) {
+                float r = ((PurifierDomeBlock) p.block).range;
+                if (Mathf.within(wx, wy, p.x, p.y, r + 16f)) danger += 2.2f;
+            }
+        }
+        return danger;
+    }
+
+    public static int countTurretsNear(float tx, float ty, float radius) {
+        int count = 0;
+        int rTiles = Mathf.ceil(radius / 8f), cx = Mathf.round(tx / 8f), cy = Mathf.round(ty / 8f);
+        for (int dx = -rTiles; dx <= rTiles; dx += 2) {
+            for (int dy = -rTiles; dy <= rTiles; dy += 2) {
+                Tile tile = Vars.world.tile(cx + dx, cy + dy);
+                if (tile != null && tile.build != null && tile.build.team != SPREAD_TEAM && tile.build.block instanceof Turret) {
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
+
+    public static boolean isKillzoneAt(float wx, float wy) {
+        return getDangerAt(wx, wy) >= 2.1f || countTurretsNear(wx, wy, 76f) >= 2;
+    }
+
     private static void scanExistingRootsOnClient() {
         for (Tile t : Vars.world.tiles) {
             if (t != null && t.overlay() == ModBlocks.spreadFloor) {
@@ -465,6 +592,8 @@ public class SpreadSystem {
 
     private static Sound loadSoundSafe(String name) {
         try {
+            Sound existing = Core.assets.getOrNull("sounds/" + name + ".ogg", Sound.class);
+            if (existing != null) return existing;
             if (Vars.tree.resolve("sounds/" + name + ".ogg").exists()) return Vars.tree.loadSound(name);
         } catch (Throwable err) {
             Log.err("Failed to load sound: " + name, err);
@@ -485,6 +614,7 @@ public class SpreadSystem {
         partialInfections.clear(); corruptedUnits.clear(); seedlerLatches.clear();
         airDives.clear(); trapCatches.clear(); purifierSlowTimers.clear(); raidingUnitIds.clear();
         removeKeys.clear(); netAddBatch.clear(); netClearBatch.clear();
+        dangerZones.clear(); raidCandidates.clear();
         healWaves.clear(); gasClouds.clear(); worldWords.clear(); glitchSquares.clear(); eyeTrailSquares.clear();
         infectedCount = 0; floorCheckOffset = 0; songTimer = 0f; currentFlashAlpha = 0f;
         heartBeatAlpha = 0f; isBeating = false; audioDuckMult = 1f; wasAudible = false;
@@ -494,6 +624,8 @@ public class SpreadSystem {
         eyeExists = false; eyeSleeping = false; eyeAppearTimer = 0f; eyeDisappearTimer = 0f;
         eyeOffScreenTimer = 0f; eyeLifetime = 0f; eyeLookCharge = 0f; eyeSpawnTimer = 50f;
         eyeHideGlitchTimer = 0f; eyeHiddenUnderSquares = false; flashedWord = null; flashedWordTimer = 0f;
+        hatchGlitchTimer = 0f; skipGlitchBurstTimer = 0f;
+        finishJumpscareCleanup();
         stopEyeChargeSound();
     }
 
@@ -533,7 +665,6 @@ public class SpreadSystem {
         return true;
     }
 
-    // Only protect a tight 2.5-tile (3.5 Main Tree) root base so Purifiers clear outer roots without making trees look rootless!
     private static boolean hasImmediateRootBase(Tile tile) {
         float wx = tile.worldx(), wy = tile.worldy();
         for (int i = 0; i < normalTrees.size; i++) {
@@ -622,7 +753,7 @@ public class SpreadSystem {
                 FloorState st = floorStates.get(t.pos());
                 if (st != null && st.infected) {
                     if (owner != null && !isStrongestPurifierAt(owner, t.worldx(), t.worldy())) continue;
-                    if (hasImmediateRootBase(t)) continue; // Keeps 2.5-tile tree root base intact!
+                    if (hasImmediateRootBase(t)) continue;
                     st.corruption -= 1.2f * dtSec;
                     if (st.corruption <= 0f) clearSingleTile(t, st);
                 }
@@ -760,6 +891,11 @@ public class SpreadSystem {
     public static boolean isRaiding(Unit unit) { return unit != null && raidingUnitIds.contains(unit.id); }
 
     public static Teamc getRaidTargetForUnit(Unit u) {
+        if (!raidCandidates.isEmpty()) {
+            Teamc pick = raidCandidates.get(Mathf.mod(u.id, raidCandidates.size));
+            if (pick instanceof Building b && b.isValid() && b.team != SPREAD_TEAM) return b;
+            if (pick instanceof Unit tu && tu.isAdded() && !tu.dead && tu.team != SPREAD_TEAM) return tu;
+        }
         if (currentRaidTarget != null) {
             if (currentRaidTarget instanceof Building b && b.isValid() && b.team != SPREAD_TEAM) return b;
             if (currentRaidTarget instanceof Unit tu && tu.isAdded() && !tu.dead && tu.team != SPREAD_TEAM) return tu;
@@ -777,10 +913,7 @@ public class SpreadSystem {
     }
 
     public static Building findSoftBuildingTarget(float fromX, float fromY) {
-        Building soft = Vars.indexer.findEnemyTile(SPREAD_TEAM, fromX, fromY, 1200f,
-            b -> b.block.targetable && !(b instanceof CoreBuild) && countNearbyDefenders(b.x, b.y, 72f) <= 1);
-        if (soft != null) return soft;
-        return Vars.indexer.findEnemyTile(SPREAD_TEAM, fromX, fromY, 1200f, b -> b.block.targetable && !(b instanceof CoreBuild));
+        return findWeakSpotBuilding(fromX, fromY, 1200f, 0);
     }
 
     public static boolean isAirDiving(Unit u) { return u != null && airDives.containsKey(u.id); }
@@ -876,7 +1009,7 @@ public class SpreadSystem {
         }
 
         if (mainTrees.isEmpty()) return;
-        if (!Mathf.chance(mainTrees.size >= 2 ? 0.65f : 0.50f)) return;
+        if (!Mathf.chance(0.65f)) return;
 
         Seq<Unit> idleDaggers = new Seq<>(), idleMaces = new Seq<>(), idleSeedlers = new Seq<>();
         for (Unit u : Groups.unit) {
@@ -893,11 +1026,18 @@ public class SpreadSystem {
 
         SpreadMainTreeBuild origin = mainTrees.random();
         if (origin == null || !origin.isValid()) return;
-        Teamc target = findPriorityRaidTarget(origin.x, origin.y);
+
+        raidCandidates.clear();
+        Building weak1 = findWeakSpotBuilding(origin.x, origin.y, 1800f, 0);
+        Building weak2 = findWeakSpotBuilding(origin.x, origin.y, 1800f, 1);
+        if (weak1 != null) raidCandidates.add(weak1);
+        if (weak2 != null && weak2 != weak1) raidCandidates.add(weak2);
+
+        Teamc target = !raidCandidates.isEmpty() ? raidCandidates.first() : findPriorityRaidTarget(origin.x, origin.y);
         if (target == null) return;
 
         int nearbyDefenders = countNearbyDefenders(target.x(), target.y(), 96f);
-        if (totalSquad >= Math.max(2, nearbyDefenders + 1)) {
+        if (totalSquad >= Math.max(2, nearbyDefenders)) {
             currentRaidTarget = target;
             for (int i = keepGuards; i < idleDaggers.size; i++) raidingUnitIds.add(idleDaggers.get(i).id);
             for (int i = 0; i < idleMaces.size; i++) raidingUnitIds.add(idleMaces.get(i).id);
@@ -908,26 +1048,49 @@ public class SpreadSystem {
     private static int countNearbyDefenders(float tx, float ty, float radius) {
         int[] count = {0};
         Units.nearbyEnemies(SPREAD_TEAM, tx, ty, radius, u -> { if (u.within(tx, ty, radius)) count[0]++; });
-        int rTiles = Mathf.ceil(radius / 8f), cx = Mathf.round(tx / 8f), cy = Mathf.round(ty / 8f);
-        for (int dx = -rTiles; dx <= rTiles; dx += 2) {
-            for (int dy = -rTiles; dy <= rTiles; dy += 2) {
-                Tile tile = Vars.world.tile(cx + dx, cy + dy);
-                if (tile != null && tile.build != null && tile.build.team != SPREAD_TEAM && tile.build.block instanceof Turret) count[0]++;
-            }
-        }
+        count[0] += countTurretsNear(tx, ty, radius);
         return count[0];
     }
 
+    public static Building findWeakSpotBuilding(float fromX, float fromY, float maxRange, int rankPick) {
+        final Building[] best = new Building[3];
+        final float[] bestScore = {-Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
+
+        for (Building b : Groups.build) {
+            if (b == null || !b.isValid() || b.team == SPREAD_TEAM || !b.block.targetable) continue;
+            float dst = Mathf.dst(fromX, fromY, b.x, b.y);
+            if (dst > maxRange) continue;
+
+            float value = 10f;
+            if (b.block.category == Category.power) value = 65f;
+            else if (b.block.category == Category.production || b instanceof UnitFactoryBuild) value = 55f;
+            else if (b.block.category == Category.distribution) value = 42f;
+            else if (b instanceof CoreBuild) value = 48f;
+            else if (b.block instanceof Turret) value = 24f;
+            else if (b.block instanceof Wall) value = 4f;
+
+            int turretsNear = countTurretsNear(b.x, b.y, 92f);
+            float danger = getDangerAt(b.x, b.y);
+            float score = value - turretsNear * 28f - danger * 24f - (dst / 65f);
+
+            if (score > bestScore[0]) {
+                bestScore[2] = bestScore[1]; best[2] = best[1];
+                bestScore[1] = bestScore[0]; best[1] = best[0];
+                bestScore[0] = score; best[0] = b;
+            } else if (score > bestScore[1]) {
+                bestScore[2] = bestScore[1]; best[2] = best[1];
+                bestScore[1] = score; best[1] = b;
+            } else if (score > bestScore[2]) {
+                bestScore[2] = score; best[2] = b;
+            }
+        }
+        int idx = Mathf.clamp(rankPick, 0, 2);
+        return best[idx] != null ? best[idx] : best[0];
+    }
+
     private static Teamc findPriorityRaidTarget(float fromX, float fromY) {
-        Building smallDefense = Vars.indexer.findEnemyTile(SPREAD_TEAM, fromX, fromY, 1600f,
-            b -> b.block.targetable && !(b instanceof CoreBuild) && b.block.size <= 2 && (b.block instanceof Turret || b.block instanceof Wall));
-        if (smallDefense != null) return smallDefense;
-        Building production = Vars.indexer.findEnemyTile(SPREAD_TEAM, fromX, fromY, 1600f,
-            b -> b.block.targetable && !(b instanceof CoreBuild) && (b instanceof UnitFactoryBuild || b.block.hasItems));
-        if (production != null) return production;
-        Building anyNonCore = Vars.indexer.findEnemyTile(SPREAD_TEAM, fromX, fromY, 1600f,
-            b -> b.block.targetable && !(b instanceof CoreBuild));
-        if (anyNonCore != null) return anyNonCore;
+        Building weak = findWeakSpotBuilding(fromX, fromY, 1800f, 0);
+        if (weak != null) return weak;
         return Vars.state.teams.closestEnemyCore(fromX, fromY, SPREAD_TEAM);
     }
 
@@ -1100,7 +1263,7 @@ public class SpreadSystem {
             if (edgeDst < WARN_RANGE) maxProx = Math.max(maxProx, (1f - (edgeDst / WARN_RANGE)) * 0.35f);
         }
 
-        if (maxProx > 0.01f) {
+        if (maxProx > 0.01f && jumpscarePhase == 0) {
             if (!wasAudible) { songTimer = 0f; wasAudible = true; }
             songTimer = (songTimer + Time.delta / 60f) % SONG_LENGTH_SEC;
             float beatPhase = songTimer % BEAT_PERIOD_SEC;
@@ -1120,6 +1283,10 @@ public class SpreadSystem {
     }
 
     private static void updateEyeAndTaunt(float dtSec) {
+        if (hatchGlitchTimer > 0f) {
+            hatchGlitchTimer -= dtSec;
+            if (glitchSquares.size < 34 && Mathf.chance(0.75f)) spawnGlitchSquare(false);
+        }
         if (flashedWordTimer > 0f) { flashedWordTimer -= dtSec; if (flashedWordTimer <= 0f) flashedWord = null; }
         for (int i = glitchSquares.size - 1; i >= 0; i--) { GlitchSquare sq = glitchSquares.get(i); sq.life -= dtSec; if (sq.life <= 0f) glitchSquares.remove(i); }
         for (int i = eyeTrailSquares.size - 1; i >= 0; i--) { EyeTrailSquare tr = eyeTrailSquares.get(i); tr.life -= dtSec; tr.wx += tr.vx * dtSec; tr.wy += tr.vy * dtSec; if (tr.life <= 0f) eyeTrailSquares.remove(i); }
@@ -1225,10 +1392,10 @@ public class SpreadSystem {
             sq.ny = Mathf.clamp(eyeHideScreenY / sh + Mathf.range(0.14f), 0.05f, 0.95f);
             sq.sizeFrac = Mathf.random(0.06f, 0.16f);
         } else {
-            sq.nx = Mathf.random(0.06f, 0.94f); sq.ny = Mathf.random(0.06f, 0.94f);
-            sq.sizeFrac = Mathf.random(0.04f, 0.13f);
+            sq.nx = Mathf.random(0.04f, 0.96f); sq.ny = Mathf.random(0.04f, 0.96f);
+            sq.sizeFrac = Mathf.random(0.05f, 0.16f);
         }
-        sq.life = Mathf.random(0.08f, 0.22f); sq.darkRed = Mathf.chance(0.45f);
+        sq.life = Mathf.random(0.08f, 0.24f); sq.darkRed = Mathf.chance(0.48f);
         glitchSquares.add(sq);
     }
 
@@ -1238,7 +1405,7 @@ public class SpreadSystem {
         for (int i = 0; i < glitchSquares.size; i++) {
             GlitchSquare sq = glitchSquares.get(i);
             float side = sq.sizeFrac * minDim;
-            Draw.color(sq.darkRed ? 0.34f : 0.02f, 0.01f, 0.01f, 0.9f);
+            Draw.color(sq.darkRed ? 0.34f : 0.02f, 0.01f, 0.01f, 0.92f);
             Draw.rect(whiteSq, sq.nx * screenW, sq.ny * screenH, side, side);
         }
 
@@ -1293,6 +1460,293 @@ public class SpreadSystem {
         Fonts.def.draw(flashedWord, screenW * 0.5f, screenH * 0.5f + (baseH * scaleY) * 0.5f, 0f, Align.center, false);
         Fonts.def.setColor(Color.white);
         Fonts.def.getData().setScale(prevX, prevY);
+    }
+
+    private static void startJumpscareSequence() {
+        if (Vars.headless || jumpscarePhase != 0) return;
+        jumpscareWasPaused = Vars.state.isPaused();
+        if (!Vars.net.active()) Vars.state.set(State.paused);
+        jumpscarePhase = 1;
+        jumpscareTimer = 0f;
+        jumpscareHeartbeatStarted = false;
+        jumpscareBlastStarted = false;
+        if (hudOverlayElement != null) {
+            hudOverlayElement.touchable = Touchable.enabled;
+            hudOverlayElement.toFront();
+        }
+    }
+
+    private static void finishJumpscareCleanup() {
+        if (jumpscarePhase != 0 && !Vars.net.active() && !jumpscareWasPaused && Vars.state.isGame()) {
+            Vars.state.set(State.playing);
+        }
+        jumpscarePhase = 0;
+        jumpscareTimer = 0f;
+        jumpscareHeartbeatStarted = false;
+        jumpscareBlastStarted = false;
+        if (fakeCrashPanel != null) fakeCrashPanel.visible = false;
+        if (hudOverlayElement != null) hudOverlayElement.touchable = Touchable.disabled;
+    }
+
+    private static void advanceJumpscare(float rawDt, float sw, float sh) {
+        if (jumpscarePhase == 0) return;
+        jumpscareTimer += rawDt;
+
+        TextureRegion white = Core.atlas.white();
+        if (jumpscarePhase == 1) {
+            // 3s frozen game, hue darkens near end
+            if (jumpscareTimer >= 1.7f) {
+                float dark = Mathf.clamp((jumpscareTimer - 1.7f) / 1.3f, 0f, 1f) * 0.78f;
+                Draw.color(0f, 0f, 0f, dark);
+                Draw.rect(white, sw * 0.5f, sh * 0.5f, sw, sh);
+            }
+            if (jumpscareTimer >= 3.0f) {
+                jumpscarePhase = 2;
+                jumpscareTimer = 0f;
+            }
+        } else if (jumpscarePhase == 2) {
+            // 5s glitching into pitch black + jumpscare-heartbeat.ogg
+            if (!jumpscareHeartbeatStarted) {
+                jumpscareHeartbeatStarted = true;
+                if (jumpscareHeartbeatSound != null) jumpscareHeartbeatSound.play(0.95f);
+            }
+            float prog = Mathf.clamp(jumpscareTimer / 5.0f, 0f, 1f);
+            Draw.color(0f, 0f, 0f, 0.45f + prog * 0.55f);
+            Draw.rect(white, sw * 0.5f, sh * 0.5f, sw, sh);
+            int rects = 10 + Mathf.round(prog * 26f);
+            for (int i = 0; i < rects; i++) {
+                float rx = Mathf.random(sw), ry = Mathf.random(sh);
+                float rw = Mathf.random(sw * 0.04f, sw * 0.28f), rh = Mathf.random(sh * 0.03f, sh * 0.18f);
+                Draw.color(Mathf.chance(0.45f) ? 0.38f : 0.01f, 0f, 0f, 0.9f);
+                Draw.rect(white, rx, ry, rw, rh);
+            }
+            if (jumpscareTimer >= 5.0f) {
+                jumpscarePhase = 3;
+                jumpscareTimer = 0f;
+            }
+        } else if (jumpscarePhase == 3) {
+            // 2s dead silence pitch black
+            Draw.color(0f, 0f, 0f, 1f);
+            Draw.rect(white, sw * 0.5f, sh * 0.5f, sw, sh);
+            if (jumpscareTimer >= 2.0f) {
+                jumpscarePhase = 4;
+                jumpscareTimer = 0f;
+            }
+        } else if (jumpscarePhase == 4) {
+            // 6s staring 735x632 image in dead silence
+            Draw.color(0f, 0f, 0f, 1f);
+            Draw.rect(white, sw * 0.5f, sh * 0.5f, sw, sh);
+            if (jumpscareSprite != null && jumpscareSprite.found()) {
+                float scale = Math.min((sw * 0.85f) / 735f, (sh * 0.85f) / 632f);
+                Draw.color(Color.white);
+                Draw.rect(jumpscareSprite, sw * 0.5f, sh * 0.5f, 735f * scale, 632f * scale);
+            }
+            if (jumpscareTimer >= 6.0f) {
+                jumpscarePhase = 5;
+                jumpscareTimer = 0f;
+            }
+        } else if (jumpscarePhase == 5) {
+            // 0.9s solid red + jumpscare.ogg
+            if (!jumpscareBlastStarted) {
+                jumpscareBlastStarted = true;
+                if (jumpscareSound != null) jumpscareSound.play(1.0f);
+            }
+            Draw.color(0.72f, 0.02f, 0.02f, 1f);
+            Draw.rect(white, sw * 0.5f, sh * 0.5f, sw, sh);
+            if (jumpscareTimer >= 0.9f) {
+                jumpscarePhase = 6;
+                jumpscareTimer = 0f;
+            }
+        } else if (jumpscarePhase == 6) {
+            // 3.2s flickering red & white
+            boolean whiteFlash = ((int) (jumpscareTimer * 24f)) % 2 == 0;
+            if (whiteFlash) Draw.color(1f, 0.92f, 0.92f, 1f);
+            else Draw.color(0.75f, 0.02f, 0.02f, 1f);
+            Draw.rect(white, sw * 0.5f, sh * 0.5f, sw, sh);
+            if (jumpscareSprite != null && jumpscareSprite.found() && Mathf.chance(0.45f)) {
+                float scale = Math.min((sw * 0.92f) / 735f, (sh * 0.92f) / 632f);
+                Draw.color(1f, 1f, 1f, 0.42f);
+                Draw.rect(jumpscareSprite, sw * 0.5f + Mathf.range(18f), sh * 0.5f + Mathf.range(18f), 735f * scale, 632f * scale);
+            }
+            if (jumpscareTimer >= 3.2f) {
+                jumpscarePhase = 7;
+                jumpscareTimer = 0f;
+                if (fakeCrashPanel != null) {
+                    fakeCrashPanel.visible = true;
+                    fakeCrashPanel.toFront();
+                }
+            }
+        } else if (jumpscarePhase == 7) {
+            // Fake Mindustry crash screen + 10s fallback (hidden first 3s)
+            Draw.color(0f, 0f, 0f, 0.92f);
+            Draw.rect(white, sw * 0.5f, sh * 0.5f, sw, sh);
+            if (fakeCrashAutoLabel != null) {
+                if (jumpscareTimer < 3.0f) {
+                    fakeCrashAutoLabel.visible = false;
+                } else {
+                    fakeCrashAutoLabel.visible = true;
+                    int left = Math.max(0, Mathf.ceil(10.0f - jumpscareTimer));
+                    fakeCrashAutoLabel.setText("[lightgray]Recovering session in " + left + "s...");
+                }
+            }
+            if (jumpscareTimer >= 10.0f) {
+                if (fakeCrashPanel != null) fakeCrashPanel.visible = false;
+                jumpscarePhase = 8;
+                jumpscareTimer = 0f;
+            }
+        } else if (jumpscarePhase == 8) {
+            // Fake Mindustry loading screen (2.5s) then drop back into the active match
+            float prog = Mathf.clamp(jumpscareTimer / 2.5f, 0f, 1f);
+            Draw.color(0f, 0f, 0f, 1f);
+            Draw.rect(white, sw * 0.5f, sh * 0.5f, sw, sh);
+
+            float barW = Math.min(sw * 0.58f, 440f), barH = 26f;
+            float bx = sw * 0.5f - barW * 0.5f, by = sh * 0.5f - barH * 0.5f;
+            Draw.color(0.16f, 0.16f, 0.16f, 1f);
+            Draw.rect(white, sw * 0.5f, sh * 0.5f, barW + 6f, barH + 6f);
+            Draw.color(0.05f, 0.05f, 0.05f, 1f);
+            Draw.rect(white, sw * 0.5f, sh * 0.5f, barW, barH);
+
+            int segs = 16;
+            int lit = Mathf.round(prog * segs);
+            float segW = (barW - (segs - 1) * 3f) / segs;
+            for (int s = 0; s < lit; s++) {
+                Draw.color(prog > 0.88f && s == lit - 1 ? Pal.remove : Color.white);
+                Draw.rect(white, bx + segW * 0.5f + s * (segW + 3f), by + barH * 0.5f, segW, barH - 6f);
+            }
+
+            String loadText = prog < 0.35f ? "Loading assets..." : prog < 0.72f ? "Initializing world..." : prog < 0.90f ? "Reconnecting session..." : "[scarlet]IT LET YOU BACK IN.";
+            Fonts.def.setColor(Color.white);
+            Fonts.def.draw(loadText, sw * 0.5f, by + barH + 34f, 0f, Align.center, false);
+
+            if (jumpscareTimer >= 2.5f) {
+                finishJumpscareCleanup();
+            }
+        }
+        Draw.reset();
+    }
+
+    private static void buildHudOverlayAndCrashUi() {
+        if (Vars.ui == null || Vars.ui.hudGroup == null) return;
+
+        hudOverlayElement = new Element() {
+            @Override
+            public void draw() {
+                if (!Vars.state.isGame() && jumpscarePhase == 0) return;
+                float sw = Core.graphics.getWidth(), sh = Core.graphics.getHeight();
+                if (sw <= 1f || sh <= 1f) return;
+                drawEyeAndGlitchOnScreen(sw, sh);
+                drawStretchedWordTaunt(sw, sh);
+                advanceJumpscare(Math.min(0.05f, Core.graphics.getDeltaTime()), sw, sh);
+                Draw.reset();
+            }
+        };
+        hudOverlayElement.setFillParent(true);
+        hudOverlayElement.touchable = Touchable.disabled;
+        Vars.ui.hudGroup.addChild(hudOverlayElement);
+
+        fakeCrashPanel = new Table();
+        fakeCrashPanel.setFillParent(true);
+        fakeCrashPanel.visible = false;
+        fakeCrashPanel.table(Tex.button, card -> {
+            card.margin(16f);
+            card.add("[scarlet]Mindustry has crashed!").left().row();
+            card.image().color(Pal.gray).height(3f).growX().padTop(6f).padBottom(8f).row();
+            card.add("An unexpected exception occurred while running Untitled_FC.").left().color(Color.lightGray).padBottom(8f).row();
+
+            String logBody = "java.lang.IllegalStateException: [NOSOI-BRIDGE] Process link compromised.\n"
+                + "  at untitledfc.characters.spread.SpreadSystem.bridge(SpreadSystem.java:1042)\n"
+                + "  at mindustry.core.Control.update(Control.java:208)\n"
+                + "  [SYSTEM]: Host process responded. You shouldn't have kept pressing it.\n"
+                + "  [STATUS]: External synchronization active.";
+            Table logBox = new Table(Styles.black9);
+            logBox.margin(10f);
+            Label logLabel = logBox.add(logBody).left().wrap().growX().get();
+            logLabel.setAlignment(Align.topLeft);
+            ScrollPane sp = new ScrollPane(logBox, Styles.smallPane);
+            card.add(sp).width(520f).height(175f).padBottom(10f).row();
+
+            fakeCrashAutoLabel = card.add("").padBottom(8f).get();
+            fakeCrashAutoLabel.visible = false;
+            card.row();
+
+            TextButton restartBtn = card.button("Restart", Styles.defaultt, () -> {
+                if (fakeCrashPanel != null) fakeCrashPanel.visible = false;
+                jumpscarePhase = 8;
+                jumpscareTimer = 0f;
+            }).size(180f, 48f).get();
+            restartBtn.getLabel().setAlignment(Align.center);
+        });
+        Vars.ui.hudGroup.addChild(fakeCrashPanel);
+    }
+
+    private static void attachSkipOverlayIfReady() {
+        if (Vars.headless || Vars.ui == null || Vars.ui.hudGroup == null) return;
+        Group overlayMarker = Vars.ui.hudGroup.find("overlaymarker");
+        if (overlayMarker == null) return;
+        Table statusTable = overlayMarker.find("statustable");
+        if (statusTable == null) return;
+        Element vanillaSkip = statusTable.find("skip");
+        if (vanillaSkip == null) return;
+
+        if (nosoiSkipBtn == null || nosoiSkipBtn.parent != statusTable) {
+            ImageButtonStyle rightStyle = new ImageButtonStyle() {{
+                over = Tex.buttonRightOver;
+                down = Tex.buttonRightDown;
+                up = Tex.buttonRight;
+                disabled = Tex.buttonRightDisabled;
+                imageUpColor = Color.white;
+            }};
+
+            nosoiSkipBtn = new ImageButton(Icon.play, rightStyle);
+            nosoiSkipBtn.name = "nosoi-skip";
+            nosoiSkipBtn.resizeImage(30f);
+            nosoiSkipBtn.clicked(() -> {
+                if (!dormantSeeds.isEmpty()) {
+                    showSkipDialogs();
+                } else {
+                    skipGlitchBurstTimer = 0.4f;
+                    if (spreadTalk != null) spreadTalk.at(Core.camera.position.x, Core.camera.position.y, 1.15f, 0.45f);
+                    if (Mathf.chance(0.15f)) {
+                        startJumpscareSequence();
+                    }
+                }
+            });
+            statusTable.addActor(nosoiSkipBtn);
+        }
+
+        boolean active = Vars.state.isGame() && !Vars.state.isEditor()
+            && (!dormantSeeds.isEmpty() || NosoiObjectives.isAwakened())
+            && Vars.ui.hudfrag.shown;
+        nosoiSkipBtn.visible = active;
+        if (!active) return;
+
+        nosoiSkipBtn.toFront();
+        float jx = 0f, jy = 0f;
+        if (dormantSeeds.isEmpty()) {
+            boolean jitterNow = skipGlitchBurstTimer > 0f || Mathf.chance(0.08f);
+            if (jitterNow) {
+                jx = Mathf.range(3.5f);
+                jy = Mathf.range(3.5f);
+                nosoiSkipBtn.getStyle().imageUp = Mathf.chance(0.45f) ? Icon.warning : Icon.play;
+                nosoiSkipBtn.getImage().setColor(Mathf.chance(0.5f) ? Color.scarlet : Color.black);
+                nosoiSkipBtn.setColor(0.55f, 0.05f, 0.05f, 1f);
+            } else {
+                nosoiSkipBtn.getStyle().imageUp = Icon.play;
+                nosoiSkipBtn.getImage().setColor(Color.valueOf("b82525"));
+                nosoiSkipBtn.setColor(0.85f, 0.72f, 0.72f, 1f);
+            }
+        } else {
+            nosoiSkipBtn.getStyle().imageUp = Icon.play;
+            nosoiSkipBtn.getImage().setColor(Color.white);
+            nosoiSkipBtn.setColor(Color.white);
+        }
+        nosoiSkipBtn.setBounds(
+            vanillaSkip.x + jx,
+            vanillaSkip.y + jy,
+            Math.max(40f, vanillaSkip.getWidth()),
+            Math.max(40f, vanillaSkip.getHeight())
+        );
     }
 
     private static void updateForestGroundGas(float dtSec) {
@@ -1769,20 +2223,6 @@ public class SpreadSystem {
             second.show();
         });
         first.show();
-    }
-
-    private static void buildSeedTimerHud() {
-        if (Vars.ui == null || Vars.ui.hudGroup == null) return;
-        Vars.ui.hudGroup.fill(t -> {
-            t.name = "nosoi-seed-timer";
-            t.top().left().marginTop(170f).marginLeft(6f);
-            t.visible(() -> Vars.state.isGame() && !dormantSeeds.isEmpty() && Vars.ui.hudfrag.shown);
-            t.table(Styles.black6, inner -> {
-                inner.margin(6f);
-                inner.label(() -> "[#b82525]Nosoi hatches in " + fmtTime(minSeedCountdown()) + "[]").padRight(8f);
-                inner.button("Skip", Styles.defaultt, SpreadSystem::showSkipDialogs).size(70f, 34f);
-            });
-        });
     }
 
     private static void drawInfectedVentSprites() {

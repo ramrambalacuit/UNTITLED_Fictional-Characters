@@ -1482,8 +1482,6 @@ public class SpreadSystem {
 
     private static void startJumpscareSequence() {
         if (Vars.headless || jumpscarePhase != 0) return;
-        jumpscareWasPaused = Vars.state.isPaused();
-        if (!Vars.net.active()) Vars.state.set(State.paused);
         jumpscarePhase = 1;
         jumpscareTimer = 0f;
         jumpscareHeartbeatStarted = false;
@@ -1495,9 +1493,6 @@ public class SpreadSystem {
     }
 
     private static void finishJumpscareCleanup() {
-        if (jumpscarePhase != 0 && !Vars.net.active() && !jumpscareWasPaused && Vars.state.isGame()) {
-            Vars.state.set(State.playing);
-        }
         jumpscarePhase = 0;
         jumpscareTimer = 0f;
         jumpscareHeartbeatStarted = false;
@@ -1642,31 +1637,20 @@ public class SpreadSystem {
     private static void buildHudOverlayAndCrashUi() {
         if (Vars.ui == null || Vars.ui.hudGroup == null) return;
 
-        Core.scene.table(dbg -> {
-            dbg.name = "nosoi-debug-hud";
-            dbg.bottom().left().margin(6f);
-            dbg.touchable = Touchable.disabled;
-            dbg.visible(() -> Vars.state.isGame());
-            dbg.table(Styles.black6, inner -> {
-                inner.margin(5f);
-                Label lbl = inner.label(NosoiObjectives::getLiveDebugText).get();
-                lbl.setFontScale(0.82f);
-            });
-        });
-
         hudOverlayElement = new Element() {
             @Override
             public void draw() {
                 if (!Vars.state.isGame() && jumpscarePhase == 0) return;
                 float sw = Core.graphics.getWidth(), sh = Core.graphics.getHeight();
                 if (sw <= 1f || sh <= 1f) return;
+                setBounds(0f, 0f, sw, sh);
+                touchable = (jumpscarePhase != 0 && jumpscarePhase != 7) ? Touchable.enabled : Touchable.disabled;
                 drawEyeAndGlitchOnScreen(sw, sh);
                 drawStretchedWordTaunt(sw, sh);
                 advanceJumpscare(Math.min(0.05f, Core.graphics.getDeltaTime()), sw, sh);
                 Draw.reset();
             }
         };
-        hudOverlayElement.setFillParent(true);
         hudOverlayElement.touchable = Touchable.disabled;
         Vars.ui.hudGroup.addChild(hudOverlayElement);
 

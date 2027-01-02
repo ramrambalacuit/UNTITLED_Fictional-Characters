@@ -32,6 +32,7 @@ public class DormantSeedBlock extends Block {
         targetable = false;
         breakable = false;
         rebuildable = false;
+        hasShadow = false;
         underBullets = false;
         inEditor = true;
         category = Category.defense;
@@ -58,7 +59,7 @@ public class DormantSeedBlock extends Block {
     }
 
     public class DormantSeedBuild extends Building {
-        public float countdown = 600f;
+        public float countdown = 2700f;
         public boolean hatched = false;
 
         @Override
@@ -104,6 +105,11 @@ public class DormantSeedBlock extends Block {
         public void draw() {
             float beat = 1f + Mathf.absin(Time.time, 22f, 0.045f);
             float sz = size * 8f * 1.1f * beat;
+            if (region != null && region.found()) {
+                Draw.z(Layer.block - 1f);
+                Draw.color(0f, 0f, 0f, 0.28f);
+                Draw.rect(region, x, y, sz, sz);
+            }
             Draw.z(Layer.block);
             Draw.color(Color.white);
             if (region != null && region.found()) {

@@ -43,16 +43,6 @@ public class NosoiObjectives {
             || SpreadSystem.getSpreadLevel() > 0f;
     }
 
-    public static String getLiveDebugText() {
-        return "[Nosoi] awakened=" + awakened + " threat=" + hadActiveThreat
-            + "\nhearts=" + SpreadSystem.mainTrees.size
-            + " seeds=" + SpreadSystem.dormantSeeds.size
-            + " trees=" + SpreadSystem.normalTrees.size
-            + " husks=" + SpreadSystem.husks.size
-            + "\nspread=" + Math.round(SpreadSystem.getSpreadLevel() * 100f) + "%"
-            + (SpreadSystem.dormantSeeds.isEmpty() ? "" : " hatch=" + SpreadSystem.fmtTime(SpreadSystem.minSeedCountdown()));
-    }
-
     public static void ensureObjective() {
         if (Vars.state == null || Vars.state.rules == null) return;
         if (!hasAnyNosoiLeft()) return;

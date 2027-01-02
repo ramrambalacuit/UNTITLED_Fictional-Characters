@@ -10,6 +10,7 @@ import arc.util.Time;
 import arc.util.io.Reads;
 import arc.util.io.Writes;
 import mindustry.Vars;
+import mindustry.content.Planets;
 import mindustry.gen.Building;
 import mindustry.graphics.Drawf;
 import mindustry.graphics.Layer;
@@ -32,8 +33,10 @@ public class DormantSeedBlock extends Block {
         breakable = false;
         rebuildable = false;
         underBullets = false;
+        inEditor = true;
         category = Category.defense;
         buildVisibility = BuildVisibility.sandboxOnly;
+        shownPlanets.addAll(Planets.serpulo, Planets.erekir);
     }
 
     public DormantSeedBlock() {
@@ -43,8 +46,8 @@ public class DormantSeedBlock extends Block {
     @Override
     public void load() {
         super.load();
-        TextureRegion r = Core.atlas.find("untitled-fictional-characters-spread-seed-main");
-        if (!r.found()) r = Core.atlas.find("spread-seed-main");
+        TextureRegion r = Core.atlas.find("untitled-fictional-characters-seed");
+        if (!r.found()) r = Core.atlas.find("seed");
         if (r.found()) {
             region = r;
             uiIcon = r;

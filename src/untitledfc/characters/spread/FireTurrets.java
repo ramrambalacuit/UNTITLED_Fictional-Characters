@@ -48,7 +48,7 @@ import static mindustry.type.ItemStack.with;
 public class FireTurrets {
     public static Block morningStar, conflagration;
 
-    private static TextureRegion fireExplosionRegion, fireBombRegion;
+    private static TextureRegion fireExplosionRegion, fireBombRegion, morningHeatRegion;
     private static Sound bombSound = Sounds.explosion;
     private static Sound bombFallingSound = Sounds.none;
 
@@ -444,11 +444,11 @@ public class FireTurrets {
                     float h = block.region.height * block.region.scl();
                     float shrink = 1f - build.curRecoil * 0.16f;
                     Draw.rect(block.region, build.x, build.y, w * shrink, h * shrink, build.drawrot());
-                    if (block.heatRegion != null && block.heatRegion.found() && build.heat > 0.001f) {
+                    if (morningHeatRegion != null && morningHeatRegion.found() && build.heat > 0.001f) {
                         Draw.z(Layer.turretHeat);
                         Draw.color(block.heatColor, build.heat);
                         Draw.blend(Blending.additive);
-                        Draw.rect(block.heatRegion, build.x, build.y, w * shrink, h * shrink, build.drawrot());
+                        Draw.rect(morningHeatRegion, build.x, build.y, w * shrink, h * shrink, build.drawrot());
                         Draw.blend();
                         Draw.color();
                     }
@@ -483,6 +483,7 @@ public class FireTurrets {
             super.load();
             fireExplosionRegion = findTex("fire-explode");
             fireBombRegion = findTex("fire-bomb");
+            morningHeatRegion = findTex("morningStar-heat");
             bombSound = loadSoundSafe("bomb", Sounds.explosion);
             bombFallingSound = loadSoundSafe("bomb-falling", Sounds.none);
         }

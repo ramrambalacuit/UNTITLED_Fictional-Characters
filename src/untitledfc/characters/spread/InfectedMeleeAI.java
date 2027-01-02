@@ -34,6 +34,10 @@ public class InfectedMeleeAI extends AIController {
     private int flankSign = 1;
     private boolean flankInit = false;
 
+    private final Vec2 wanderTarget = new Vec2();
+    private float wanderTimer = 0f;
+    private boolean hasWanderTarget = false;
+
     @Override
     public void updateUnit() {
         if (unit == null || unit.dead) return;
@@ -48,6 +52,7 @@ public class InfectedMeleeAI extends AIController {
         if (thrustCooldown > 0f) thrustCooldown -= dt;
         if (ramCooldown > 0f) ramCooldown -= dt;
         if (slideEscapeTimer > 0f) slideEscapeTimer -= dt;
+        if (wanderTimer > 0f) wanderTimer -= dt;
 
         if (SpreadSystem.isCaughtByTrap(unit)) {
             unit.vel.scl(0.35f);
@@ -77,12 +82,14 @@ public class InfectedMeleeAI extends AIController {
     public void updateMovement() {
         if (unit == null) return;
 
+        // 1. Finish prey caught by Trap Roots
         Unit trapPrey = SpreadSystem.getTrapPingTargetNear(unit.x, unit.y, 260f);
         if (trapPrey != null) {
             chaseAndEngage(trapPrey);
             return;
         }
 
+        // 2. Defend nearby friendly trees under attack
         if (SpreadSystem.hasDefenseAlertNear(unit.x, unit.y, 440f)) {
             Vec2 alert = SpreadSystem.getDefenseAlertPos();
             Unit intruder = Units.closestEnemy(unit.team, alert.x, alert.y, 130f, u -> u.isGrounded() || isMace());
@@ -94,6 +101,16 @@ public class InfectedMeleeAI extends AIController {
             return;
         }
 
+        // 3. Retreat toward healer when injured and not raiding
+        if (!SpreadSystem.isRaiding(unit) && unit.health < unit.maxHealth * 0.42f) {
+            Building healer = SpreadSystem.findNearestHealer(unit.x, unit.y);
+            if (healer != null && !unit.within(healer, 42f)) {
+                steerSmart(healer.x, healer.y, 32f, null);
+                return;
+            }
+        }
+
+        // 4. Strategic Hive Raid target (weak spots & low turret coverage)
         if (SpreadSystem.isRaiding(unit)) {
             Teamc raidTarget = SpreadSystem.getRaidTargetForUnit(unit);
             if (raidTarget != null) {
@@ -103,18 +120,47 @@ public class InfectedMeleeAI extends AIController {
             SpreadSystem.onRaidUnitIdle(unit);
         }
 
+        // 5. Opportunistic smart target scan (avoids killboxes & walls when weak targets exist)
         Teamc smartTarget = findLocalSmartTarget();
         if (smartTarget != null) {
             chaseAndEngage(smartTarget);
             return;
         }
 
+        // 6. Random territory roaming around nearest tree
+        patrolNearTree();
+    }
+
+    private void patrolNearTree() {
         Building tree = SpreadSystem.findNearestTree(unit.x, unit.y);
-        if (tree != null) {
-            float orbitAng = (unit.id * 47f + Time.time * 0.45f) % 360f;
-            float ox = tree.x + Angles.trnsx(orbitAng, 42f);
-            float oy = tree.y + Angles.trnsy(orbitAng, 42f);
-            steerSmart(ox, oy, 10f, null);
+        float anchorX = tree != null ? tree.x : unit.x;
+        float anchorY = tree != null ? tree.y : unit.y;
+
+        if (!hasWanderTarget || wanderTimer <= 0f || unit.within(wanderTarget.x, wanderTarget.y, 12f)) {
+            boolean picked = false;
+            for (int tries = 0; tries < 6; tries++) {
+                float ang = Mathf.random(360f);
+                float dst = Mathf.random(44f, 145f);
+                float wx = anchorX + Angles.trnsx(ang, dst);
+                float wy = anchorY + Angles.trnsy(ang, dst);
+                Tile tile = Vars.world.tileWorld(wx, wy);
+                if (tile != null && !tile.solid() && !tile.isDeep() && !SpreadSystem.isKillzoneAt(wx, wy)) {
+                    wanderTarget.set(wx, wy);
+                    picked = true;
+                    break;
+                }
+            }
+            if (!picked) {
+                wanderTarget.set(anchorX + Mathf.range(48f), anchorY + Mathf.range(48f));
+            }
+            hasWanderTarget = true;
+            wanderTimer = Mathf.random(2.4f, 4.8f);
+        }
+
+        if (!unit.within(wanderTarget.x, wanderTarget.y, 12f)) {
+            steerSmart(wanderTarget.x, wanderTarget.y, 10f, null);
+        } else {
+            unit.vel.scl(0.8f);
         }
     }
 

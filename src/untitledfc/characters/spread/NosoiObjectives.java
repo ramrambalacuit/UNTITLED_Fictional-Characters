@@ -2,6 +2,7 @@ package untitledfc.characters.spread;
 
 import arc.graphics.Color;
 import arc.struct.Seq;
+import arc.util.Log;
 import mindustry.Vars;
 import mindustry.game.MapObjectives;
 import mindustry.game.MapObjectives.MapObjective;
@@ -82,11 +83,20 @@ public class NosoiObjectives {
         if (!awakened || !hadActiveThreat) return;
 
         if (SpreadSystem.mainTrees.isEmpty() && SpreadSystem.dormantSeeds.isEmpty() && SpreadSystem.normalTrees.isEmpty()) {
+            Log.info("[Nosoi] Win branch triggered -> winner: @", Vars.state.rules.defaultTeam);
+            Vars.state.gameOver = true;
+            Call.announce("[#7ee07e]NOSOI DEFEATED - YOU WIN!");
             Call.gameOver(Vars.state.rules.defaultTeam);
             return;
         }
 
-        if (Vars.state.teams.playerCores().isEmpty() || SpreadSystem.getSpreadLevel() >= 1f) {
+        boolean noCores = Vars.state.teams.playerCores().isEmpty();
+        float spreadLevel = SpreadSystem.getSpreadLevel();
+        if (noCores || spreadLevel >= 1f) {
+            Log.info("[Nosoi] Lose branch triggered (noCores=@, spreadLevel=@) -> winner: @",
+                noCores, spreadLevel, Vars.state.rules.waveTeam);
+            Vars.state.gameOver = true;
+            Call.announce("[scarlet]Nosoi has consumed the world");
             Call.gameOver(Vars.state.rules.waveTeam);
         }
     }
@@ -129,4 +139,4 @@ public class NosoiObjectives {
             return "Destroy the Nosoi Hearts (" + (hearts + seeds) + " left)";
         }
     }
-}
+} 

@@ -20,6 +20,7 @@ public class ModBlocks {
     public static Block spreadTree, spreadMainTree, dormantSeed, purifierDome;
     public static Block spreadTurret1, seedPod, trapRoot, healRoot;
     public static Block infectedHusk1, infectedHusk2, infectedHusk3, infectedHusk4, infectedHusk5;
+    public static final Block[] infectedHusks = new Block[11];
     public static Block morningStar, conflagration;
 
     public static void load() {
@@ -32,17 +33,20 @@ public class ModBlocks {
         seedPod = new SeedPodBlock("seed-pod");
         trapRoot = new TrapRootBlock("trap-root");
         healRoot = new HealRootBlock("heal-root");
-        infectedHusk1 = new InfectedHuskWall("infected-husk1", 1);
-        infectedHusk2 = new InfectedHuskWall("infected-husk2", 2);
-        infectedHusk3 = new InfectedHuskWall("infected-husk3", 3);
-        infectedHusk4 = new InfectedHuskWall("infected-husk4", 4);
-        infectedHusk5 = new InfectedHuskWall("infected-husk5", 5);
+
+        for (int s = 1; s <= 10; s++) {
+            infectedHusks[s] = new InfectedHuskWall("infected-husk" + s, s);
+        }
+        infectedHusk1 = infectedHusks[1];
+        infectedHusk2 = infectedHusks[2];
+        infectedHusk3 = infectedHusks[3];
+        infectedHusk4 = infectedHusks[4];
+        infectedHusk5 = infectedHusks[5];
 
         FireTurrets.load();
         morningStar = FireTurrets.morningStar;
         conflagration = FireTurrets.conflagration;
 
-        // Research tree: Scorch -> Morning Star -> Conflagration
         if (Blocks.scorch.techNode != null) {
             TechNode msNode = new TechNode(Blocks.scorch.techNode, morningStar, morningStar.researchRequirements());
             new TechNode(msNode, conflagration, conflagration.researchRequirements());
@@ -50,12 +54,6 @@ public class ModBlocks {
     }
 
     public static Block getHuskForSize(int size) {
-        return switch (size) {
-            case 2 -> infectedHusk2;
-            case 3 -> infectedHusk3;
-            case 4 -> infectedHusk4;
-            case 5 -> infectedHusk5;
-            default -> infectedHusk1;
-        };
+        return infectedHusks[Math.max(1, Math.min(10, size))];
     }
 }

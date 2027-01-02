@@ -17,6 +17,7 @@ import mindustry.content.StatusEffects;
 import mindustry.entities.Effect;
 import mindustry.entities.bullet.BulletType;
 import mindustry.entities.pattern.ShootSpread;
+import mindustry.gen.Building;
 import mindustry.gen.Bullet;
 import mindustry.gen.Sounds;
 import mindustry.graphics.Drawf;
@@ -25,6 +26,7 @@ import mindustry.graphics.Pal;
 import mindustry.type.Category;
 import mindustry.type.Liquid;
 import mindustry.ui.Bar;
+import mindustry.world.Block;
 import mindustry.world.blocks.defense.turrets.ItemTurret;
 import mindustry.world.draw.DrawTurret;
 import mindustry.world.meta.Stat;
@@ -33,9 +35,16 @@ import mindustry.world.meta.StatValues;
 import static mindustry.type.ItemStack.with;
 
 public class FireTurrets {
+    public static Block morningStar, conflagration;
+
     private static TextureRegion fireExplosionRegion;
     private static Sound bombSound = Sounds.explosion;
     private static Sound bombFallingSound = Sounds.none;
+
+    public static void load() {
+        morningStar = new MorningStarTurret();
+        conflagration = new ConflagrationTurret();
+    }
 
     private static TextureRegion findTex(String name) {
         TextureRegion r = Core.atlas.find("untitled-fictional-characters-" + name);
@@ -268,13 +277,17 @@ public class FireTurrets {
             drawer = new DrawTurret();
             requirements(Category.turret, with(Items.copper, 180, Items.lead, 140, Items.graphite, 110, Items.titanium, 85, Items.silicon, 70));
 
-            consumeLiquid(fuelLiquid, fuelPerSecond / 60f).optional(false, true);
-
             ammo(
                 Items.coal, makeFlame(16f, 4, 1.0f, conflagFlameCoal, Pal.lightFlame),
                 Items.sporePod, makeFlame(20f, 5, 1.05f, conflagFlameSpore, Color.valueOf("c96bf2")),
                 Items.pyratite, makeFlame(27f, 6, 1.15f, conflagFlamePyra, Pal.lightPyraFlame)
             );
+        }
+
+        @Override
+        public void init() {
+            super.init();
+            liquidFilter[fuelLiquid.id] = true;
         }
 
         @Override
@@ -333,6 +346,11 @@ public class FireTurrets {
         }
 
         public class ConflagrationBuild extends ItemTurretBuild {
+            @Override
+            public boolean acceptLiquid(Building source, Liquid liquid) {
+                return liquid == fuelLiquid && liquids.get(fuelLiquid) < liquidCapacity;
+            }
+
             @Override
             public boolean shouldTurn() {
                 return super.shouldTurn() && liquids.get(fuelLiquid) >= 0.05f;

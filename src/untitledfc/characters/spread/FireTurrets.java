@@ -2,6 +2,7 @@ package untitledfc.characters.spread;
 
 import arc.Core;
 import arc.audio.Sound;
+import arc.graphics.Blending;
 import arc.graphics.Color;
 import arc.graphics.g2d.Draw;
 import arc.graphics.g2d.Fill;
@@ -57,7 +58,8 @@ public class FireTurrets {
 
         if (fireExplosionRegion != null && fireExplosionRegion.found()) {
             Draw.z(Layer.effect);
-            Draw.color(1f, 0.85f, 0.6f, lifeScale * 0.92f);
+            Tmp.c2.set(e.color).lerp(Color.white, 0.45f).a(lifeScale * 0.92f);
+            Draw.color(Tmp.c2);
             float sz = 44f * sizeVariation * lifeScale;
             Draw.rect(fireExplosionRegion, e.x, e.y, sz, sz, dir8);
         }
@@ -68,30 +70,49 @@ public class FireTurrets {
             Fill.circle(e.x + vx, e.y + vy, e.fout() * 6.5f);
         });
 
-        Draw.color(Color.valueOf("ffe394"), Color.valueOf("d6331f"), t);
+        Tmp.c2.set(e.color).lerp(Color.white, 0.5f).a(1f);
+        Tmp.c3.set(e.color).mul(0.45f).a(1f);
+        Draw.color(Tmp.c2, Tmp.c3, t);
         Angles.randLenVectors(e.id + 19L, 8, 3f + t * 28f * sizeVariation, (vx, vy) -> {
             Fill.circle(e.x + vx, e.y + vy, e.fout() * 3.4f);
         });
         Draw.reset();
     });
 
-    // Conflagration flame particle: starts blue at nozzle -> yellow/orange -> gray-black smoke at tip!
-    public static final Effect conflagFlameEffect = new Effect(34f, 120f, e -> {
+    // Conflagration flame particle. e.color = fire color of the ammo, e.data = Float (0 at nozzle -> 1 at jet tip).
+    // Thin + blue right at the nozzle, wider and more random further out, then cools into rising smoke.
+    public static final Effect conflagFlameEffect = new Effect(28f, 100f, e -> {
+        float age = e.data instanceof Float f ? f : 0.5f;
         float t = e.fin();
-        Color col = Tmp.c1;
-        if (t < 0.16f) {
-            col.set(Color.valueOf("5cb3ff")).lerp(Color.valueOf("fff099"), t / 0.16f);
-        } else if (t < 0.68f) {
-            col.set(Color.valueOf("ffd25a")).lerp(Color.valueOf("e34218"), (t - 0.16f) / 0.52f);
-        } else {
-            col.set(Color.valueOf("66281c")).lerp(Color.valueOf("333336"), (t - 0.68f) / 0.32f);
-        }
+        float heat = Mathf.clamp(1f - (t * 0.9f + age * 0.55f));
+        float grow = 0.25f + age * 0.95f;
+        float size = e.fslope() * (1.3f + 5.2f * grow);
+        float spread = (1.5f + 9f * grow) * (0.3f + t);
+        float rise = t * t * (4f + 10f * age);
 
-        float rad = t < 0.25f ? (2.2f + t * 14f) : Mathf.lerp(5.7f, 1.4f, (t - 0.25f) / 0.75f);
-        Draw.color(col, Mathf.clamp(1.1f - t, 0.1f, 0.9f));
-        Angles.randLenVectors(e.id, 3, 2f + t * 14f, (vx, vy) -> {
-            Fill.circle(e.x + vx, e.y + vy, rad);
-        });
+        Draw.z(Layer.bullet + 0.01f);
+        if (heat > 0.22f) {
+            Draw.blend(Blending.additive);
+            Tmp.c1.set(e.color).lerp(Color.valueOf("fff3b0"), Mathf.clamp((heat - 0.55f) / 0.45f));
+            if (age < 0.18f && t < 0.5f) Tmp.c1.lerp(Color.valueOf("6fb7ff"), 0.5f * (1f - age / 0.18f));
+            Draw.color(Tmp.c1, Mathf.clamp(heat * 0.9f));
+            for (int i = 0; i < 2; i++) {
+                float ang = Mathf.randomSeed(e.id * 13L + i, 0f, 360f);
+                float dst = Mathf.randomSeed(e.id * 17L + i, 0.15f, 1f) * spread;
+                float sz = size * Mathf.randomSeed(e.id * 19L + i, 0.55f, 1.15f);
+                Fill.circle(e.x + Angles.trnsx(ang, dst), e.y + Angles.trnsy(ang, dst) + rise, sz);
+            }
+            Draw.blend();
+        } else {
+            Draw.color(Color.valueOf("3a3836"), Mathf.clamp(e.fout() * 0.5f));
+            for (int i = 0; i < 2; i++) {
+                float ang = Mathf.randomSeed(e.id * 13L + i, 0f, 360f);
+                float dst = Mathf.randomSeed(e.id * 17L + i, 0.15f, 1f) * spread;
+                float sz = size * Mathf.randomSeed(e.id * 19L + i, 0.6f, 1.2f);
+                Fill.circle(e.x + Angles.trnsx(ang, dst), e.y + Angles.trnsy(ang, dst) + rise, sz);
+            }
+        }
+        Draw.reset();
     });
 
     public static void load() {
@@ -99,7 +120,7 @@ public class FireTurrets {
         conflagStart = loadSoundSafe("conflagration-flameStart");
         conflagLoop = loadSoundSafe("conflagration-flameLoop");
 
-        morningStar = new MorningStarTurret("morning-star");
+        morningStar = new MorningStarTurret("morningStar");
         conflagration = new ConflagrationTurret("conflagration");
     }
 
@@ -124,7 +145,7 @@ public class FireTurrets {
         public MorningStarTurret(String name) {
             super(name);
             localizedName = "Morning Star";
-            description = "Fires heavy incendiary shells straight out of its central mortar over long range, bursting into scorching fire patches on impact. Needs copper casings to chamber each shell, plus power and water or cryofluid.";
+            description = "Fires heavy incendiary shells straight out of its central mortar over long range, bursting into scorching fire patches on impact. Needs power and water or cryofluid.";
             requirements(Category.turret, with(
                 Items.copper, 95,
                 Items.lead, 70,
@@ -151,9 +172,9 @@ public class FireTurrets {
             consumeCoolant(0.2f);
 
             ammo(
-                Items.coal, makeShell(45f, 36f, 2, 1f, StatusEffects.burning, Color.valueOf("ffb85c"), Color.valueOf("c93818")),
-                Items.pyratite, makeShell(75f, 46f, 3, 1.15f, StatusEffects.melting, Color.valueOf("ffe394"), Color.valueOf("ff6b2b")),
-                Items.blastCompound, makeShell(115f, 58f, 4, 1.25f, StatusEffects.blasted, Color.valueOf("ff9a66"), Color.valueOf("8f1a14"))
+                Items.coal, makeShell(45f, 36f, 2, 1f, StatusEffects.burning, Color.valueOf("ff9b3d"), Color.valueOf("c93818")),
+                Items.pyratite, makeShell(75f, 46f, 3, 1.15f, StatusEffects.melting, Color.valueOf("ffe95c"), Color.valueOf("ff9d1a")),
+                Items.blastCompound, makeShell(115f, 58f, 4, 1.25f, StatusEffects.blasted, Color.valueOf("ff5c5c"), Color.valueOf("7a0f1c"))
             );
         }
 
@@ -174,6 +195,7 @@ public class FireTurrets {
                 incendSpread = 10f;
                 frontColor = front;
                 backColor = back;
+                hitColor = front; // explosion takes the ammo's color
                 hitEffect = realisticFireExplosion;
                 despawnEffect = realisticFireExplosion;
                 trailEffect = Fx.fireSmoke;
@@ -187,10 +209,12 @@ public class FireTurrets {
                         float scl = 0.55f + 0.35f * Mathf.sin(b.fin() * Mathf.pi);
                         Draw.z(Layer.bullet);
                         Draw.color(Color.white);
+                        Draw.mixcol(frontColor, 0.55f); // tint the shell sprite per ammo type
                         Draw.rect(fireBombRegion, b.x, b.y,
                             fireBombRegion.width * fireBombRegion.scl() * scl,
                             fireBombRegion.height * fireBombRegion.scl() * scl,
                             Time.time * spinSpeed + b.id * 37f);
+                        Draw.mixcol();
                         Draw.reset();
                     } else {
                         super.draw(b);
@@ -203,7 +227,7 @@ public class FireTurrets {
         public void load() {
             super.load();
             TextureRegion body = findTex("morningStar");
-            if (body.found()) {
+            if (!region.found() && body.found()) {
                 region = body;
                 uiIcon = body;
                 fullIcon = body;
@@ -215,45 +239,12 @@ public class FireTurrets {
             fireExplosionRegion = findTex("fire-explosion");
         }
 
-        @Override
-        public void setStats() {
-            super.setStats();
-            stats.add(Stat.input, StatValues.items(false, with(Items.copper, 1)));
-        }
-
-        @Override
-        public void setBars() {
-            super.setBars();
-            addBar("casing", (MorningStarBuild b) -> new Bar(
-                () -> "Shell Casings",
-                () -> Pal.items,
-                () -> (float) b.items.get(Items.copper) / itemCapacity
-            ));
-        }
-
         public class MorningStarBuild extends ItemTurretBuild {
             private float shrinkAmt = 0f;
 
             @Override
-            public boolean acceptItem(Building source, Item item) {
-                if (item == Items.copper) return items.get(Items.copper) < itemCapacity;
-                return super.acceptItem(source, item);
-            }
-
-            @Override
             public boolean acceptLiquid(Building source, Liquid liquid) {
                 return liquid == Liquids.water || liquid == Liquids.cryofluid;
-            }
-
-            @Override
-            public boolean hasAmmo() {
-                return super.hasAmmo() && items.get(Items.copper) >= 1;
-            }
-
-            @Override
-            public BulletType useAmmo() {
-                items.remove(Items.copper, 1);
-                return super.useAmmo();
             }
 
             @Override
@@ -319,7 +310,8 @@ public class FireTurrets {
             health = 2100;
             range = 24f * 8f; // 768 px = 24 tiles
             reload = 5.5f;
-            inaccuracy = 6f;
+            inaccuracy = 9f;
+            velocityRnd = 0.2f; // random range per flame puff
             shootY = 6f;
             recoil = 1.4f;     // Steady push recoil like Scorch!
             recoilTime = 16f;
@@ -334,13 +326,13 @@ public class FireTurrets {
             consumeLiquid(Liquids.oil, 18f / 60f);
 
             ammo(
-                Items.coal, makeFlame(24f, 4, 1f, StatusEffects.burning),
-                Items.sporePod, makeFlame(30f, 5, 1.1f, StatusEffects.burning),
-                Items.pyratite, makeFlame(46f, 6, 1.25f, StatusEffects.melting)
+                Items.coal, makeFlame(24f, 4, 1f, StatusEffects.burning, Color.valueOf("ff8a1f")),
+                Items.sporePod, makeFlame(30f, 5, 1.1f, StatusEffects.burning, Color.valueOf("8fe04a")),
+                Items.pyratite, makeFlame(46f, 6, 1.25f, StatusEffects.melting, Color.valueOf("ffe066"))
             );
         }
 
-        private BulletType makeFlame(float dmg, int mult, float reloadMult, StatusEffect st) {
+        private BulletType makeFlame(float dmg, int mult, float reloadMult, StatusEffect st, Color tint) {
             return new BulletType(5.8f, dmg) {{
                 ammoMultiplier = mult;
                 reloadMultiplier = reloadMult;
@@ -355,7 +347,8 @@ public class FireTurrets {
                 incendAmount = 2;
                 incendChance = 0.7f;
                 incendSpread = 6f;
-                shootEffect = conflagFlameEffect;
+                shootEffect = Fx.none; // no fire blob at the nozzle
+                hitColor = tint;
                 smokeEffect = Fx.none;
                 hitEffect = Fx.fireHit;
                 despawnEffect = Fx.none;
@@ -364,18 +357,26 @@ public class FireTurrets {
                 absorbable = false;
             }
 
+                // The visible fire body is made of random particles (conflagFlameEffect)
+                @Override
+                public void update(Bullet b) {
+                    super.update(b);
+                    if (!Vars.headless && b.timer(3, 2.2f)) {
+                        conflagFlameEffect.at(b.x, b.y, b.rotation(), tint, Float.valueOf(b.fin()));
+                    }
+                }
+
+                // Only a tiny hot core is drawn on the bullet itself
                 @Override
                 public void draw(Bullet b) {
-                    // Blue core at nozzle -> yellow/orange -> gray-black smoke at tip!
                     float t = b.fin();
-                    Color col = Tmp.c1;
-                    if (t < 0.16f) col.set(Color.valueOf("5cb3ff")).lerp(Color.valueOf("fff099"), t / 0.16f);
-                    else if (t < 0.68f) col.set(Color.valueOf("ffd25a")).lerp(Color.valueOf("e34218"), (t - 0.16f) / 0.52f);
-                    else col.set(Color.valueOf("66281c")).lerp(Color.valueOf("333336"), (t - 0.68f) / 0.32f);
-
+                    if (t > 0.45f) return;
                     Draw.z(Layer.bullet);
-                    Draw.color(col, 0.85f * (1f - t * 0.45f));
-                    Fill.circle(b.x, b.y, 2.8f + t * 5.5f);
+                    Draw.blend(Blending.additive);
+                    Tmp.c1.set(tint).lerp(Color.white, 0.55f);
+                    Draw.color(Tmp.c1, 0.55f * (1f - t / 0.45f));
+                    Fill.circle(b.x, b.y, 1.6f + t * 3.5f);
+                    Draw.blend();
                     Draw.reset();
                 }
             };

@@ -35,12 +35,17 @@ public class NosoiObjectives {
         return awakened;
     }
 
+    public static boolean hasAnyNosoiLeft() {
+        return !SpreadSystem.mainTrees.isEmpty()
+            || !SpreadSystem.dormantSeeds.isEmpty()
+            || !SpreadSystem.normalTrees.isEmpty()
+            || !SpreadSystem.husks.isEmpty()
+            || SpreadSystem.getSpreadLevel() > 0f;
+    }
+
     public static void ensureObjective() {
         if (Vars.state == null || Vars.state.rules == null) return;
-        boolean hasNosoi = !SpreadSystem.dormantSeeds.isEmpty()
-            || !SpreadSystem.mainTrees.isEmpty()
-            || !SpreadSystem.normalTrees.isEmpty();
-        if (!hasNosoi) return;
+        if (!hasAnyNosoiLeft()) return;
 
         awakened = true;
         if (!SpreadSystem.mainTrees.isEmpty() || !SpreadSystem.dormantSeeds.isEmpty()) {
@@ -49,6 +54,7 @@ public class NosoiObjectives {
 
         boolean rulesChanged = false;
         if (Vars.state.rules.attackMode) { Vars.state.rules.attackMode = false; rulesChanged = true; }
+        if (Vars.state.rules.waves) { Vars.state.rules.waves = false; rulesChanged = true; }
         if (Vars.state.rules.waveTimer) { Vars.state.rules.waveTimer = false; rulesChanged = true; }
         if (Vars.state.rules.winWave != 0) { Vars.state.rules.winWave = 0; rulesChanged = true; }
 
@@ -82,7 +88,7 @@ public class NosoiObjectives {
         if (Vars.net.client() || Vars.state.isEditor() || !Vars.state.rules.canGameOver || Vars.state.gameOver) return;
         if (!awakened || !hadActiveThreat) return;
 
-        if (SpreadSystem.mainTrees.isEmpty() && SpreadSystem.dormantSeeds.isEmpty() && SpreadSystem.normalTrees.isEmpty()) {
+        if (!hasAnyNosoiLeft()) {
             Log.info("[Nosoi] Win branch triggered -> winner: @", Vars.state.rules.defaultTeam);
             Vars.state.gameOver = true;
             Call.announce("[#7ee07e]NOSOI DEFEATED - YOU WIN!");
@@ -93,8 +99,9 @@ public class NosoiObjectives {
         boolean noCores = Vars.state.teams.playerCores().isEmpty();
         float spreadLevel = SpreadSystem.getSpreadLevel();
         if (noCores || spreadLevel >= 1f) {
-            Log.info("[Nosoi] Lose branch triggered (noCores=@, spreadLevel=@) -> winner: @",
-                noCores, spreadLevel, Vars.state.rules.waveTeam);
+            Log.info("[Nosoi] Lose branch triggered (noCores=@, spreadLevel=@, main=@, trees=@, husks=@) -> winner: @",
+                noCores, spreadLevel, SpreadSystem.mainTrees.size, SpreadSystem.normalTrees.size,
+                SpreadSystem.husks.size, Vars.state.rules.waveTeam);
             Vars.state.gameOver = true;
             Call.announce("[scarlet]Nosoi has consumed the world");
             Call.gameOver(Vars.state.rules.waveTeam);
@@ -125,8 +132,7 @@ public class NosoiObjectives {
             }
             markers = pts.toArray(ObjectiveMarker.class);
 
-            return hadActiveThreat && SpreadSystem.mainTrees.isEmpty()
-                && SpreadSystem.dormantSeeds.isEmpty() && SpreadSystem.normalTrees.isEmpty();
+            return hadActiveThreat && !hasAnyNosoiLeft();
         }
 
         @Override
@@ -136,7 +142,10 @@ public class NosoiObjectives {
             if (hearts == 0 && seeds > 0) {
                 return "Nosoi Seed hatches in " + SpreadSystem.fmtTime(SpreadSystem.minSeedCountdown());
             }
-            return "Destroy the Nosoi Hearts (" + (hearts + seeds) + " left)";
+            if (hearts + seeds > 0) {
+                return "Destroy the Nosoi Hearts (" + (hearts + seeds) + " left)";
+            }
+            return "Cleanse remaining Nosoi trees, husks & roots";
         }
     }
-} 
+}

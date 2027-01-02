@@ -1,7 +1,10 @@
 package untitledfc.content;
 
+import mindustry.content.Blocks;
+import mindustry.content.TechTree.TechNode;
 import mindustry.world.Block;
 import untitledfc.characters.spread.DormantSeedBlock;
+import untitledfc.characters.spread.FireTurrets;
 import untitledfc.characters.spread.HealRootBlock;
 import untitledfc.characters.spread.InfectedHuskWall;
 import untitledfc.characters.spread.PurifierDomeBlock;
@@ -14,19 +17,10 @@ import untitledfc.characters.spread.TrapRootBlock;
 
 public class ModBlocks {
     public static SpreadFloorBlock spreadFloor;
-    public static Block spreadTree;
-    public static Block spreadMainTree;
-    public static Block dormantSeed;
-    public static Block purifierDome;
-    public static Block spreadTurret1;
-    public static Block seedPod;
-    public static Block trapRoot;
-    public static Block healRoot;
-    public static Block infectedHusk1;
-    public static Block infectedHusk2;
-    public static Block infectedHusk3;
-    public static Block infectedHusk4;
-    public static Block infectedHusk5;
+    public static Block spreadTree, spreadMainTree, dormantSeed, purifierDome;
+    public static Block spreadTurret1, seedPod, trapRoot, healRoot;
+    public static Block infectedHusk1, infectedHusk2, infectedHusk3, infectedHusk4, infectedHusk5;
+    public static Block morningStar, conflagration;
 
     public static void load() {
         spreadFloor = new SpreadFloorBlock("spread-floor");
@@ -43,6 +37,16 @@ public class ModBlocks {
         infectedHusk3 = new InfectedHuskWall("infected-husk3", 3);
         infectedHusk4 = new InfectedHuskWall("infected-husk4", 4);
         infectedHusk5 = new InfectedHuskWall("infected-husk5", 5);
+
+        FireTurrets.load();
+        morningStar = FireTurrets.morningStar;
+        conflagration = FireTurrets.conflagration;
+
+        // Research tree: Scorch -> Morning Star -> Conflagration
+        if (Blocks.scorch.techNode != null) {
+            TechNode msNode = new TechNode(Blocks.scorch.techNode, morningStar, morningStar.researchRequirements());
+            new TechNode(msNode, conflagration, conflagration.researchRequirements());
+        }
     }
 
     public static Block getHuskForSize(int size) {

@@ -3,194 +3,122 @@ package untitledfc.characters.spread;
 import arc.Core;
 import arc.graphics.Color;
 import arc.graphics.g2d.Draw;
+import arc.graphics.g2d.Fill;
 import arc.graphics.g2d.TextureRegion;
 import arc.math.Mathf;
-import arc.scene.ui.layout.Table;
-import arc.struct.EnumSet;
-import arc.util.Align;
 import arc.util.Time;
 import arc.util.io.Reads;
 import arc.util.io.Writes;
 import mindustry.Vars;
-import mindustry.content.StatusEffects;
-import mindustry.entities.Fires;
-import mindustry.entities.TargetPriority;
-import mindustry.entities.bullet.BulletType;
-import mindustry.entities.bullet.FireBulletType;
 import mindustry.gen.Building;
-import mindustry.gen.Bullet;
-import mindustry.gen.Sounds;
+import mindustry.graphics.Drawf;
 import mindustry.graphics.Layer;
 import mindustry.type.Category;
-import mindustry.ui.Fonts;
-import mindustry.ui.dialogs.BaseDialog;
 import mindustry.world.Block;
-import mindustry.world.meta.BlockFlag;
 import mindustry.world.meta.BuildVisibility;
 import untitledfc.content.ModBlocks;
 
 public class DormantSeedBlock extends Block {
-    public float startDelaySec = 600f; // 10 minutes countdown
-    public float fireDamageMultiplier = 3f;
-    public float spriteScale = 0.38f; // smaller dormant seed sprite
-    public TextureRegion seedSprite;
+    public TextureRegion heartGlow;
 
-    public DormantSeedBlock(String name) {
-        super(name);
-        localizedName = "[#6b0b0b]Nosoi Seed[]";
-        description = "Dormant seed that hatches into a Nosoi Heart after 10 minutes.";
-        size = 2;
-        health = 4500;
-        solid = true;
-        destructible = true;
+    public DormantSeedBlock() {
+        super("dormant-seed");
+        size = 3;
+        health = 999999;
         update = true;
-        breakable = false;   // dormant seed is unkillable
-        underBullets = true; // bullets pass over it
+        solid = true;
+        destructible = false;
+        targetable = false;
+        breakable = false;
         rebuildable = false;
-        configurable = true;
-        clipSize = 420f;
-        hasShadow = false;
-        drawTeamOverlay = false;
-        targetable = false;  // units don't waste shots on it
-        flags = EnumSet.of(BlockFlag.turret);
-        priority = TargetPriority.turret;
-        category = Category.effect;
+        underBullets = false;
+        category = Category.defense;
         buildVisibility = BuildVisibility.sandboxOnly;
-
-        breakSound = Sounds.plantBreak;
-        destroySound = Sounds.plantBreak;
-        destroyEffect = SpreadTreeBlock.spreadBreakEffect;
-        breakEffect = SpreadTreeBlock.spreadBreakEffect;
-
-        config(Boolean.class, (DormantSeedBuild b, Boolean skip) -> {
-            if (Boolean.TRUE.equals(skip)) {
-                b.countdown = 0f;
-            }
-        });
     }
 
     @Override
     public void load() {
         super.load();
-        seedSprite = Core.atlas.find("untitled-fictional-characters-seed");
-        if (!seedSprite.found()) seedSprite = Core.atlas.find("seed");
-        if (seedSprite.found()) {
-            region = seedSprite;
-            uiIcon = seedSprite;
-            fullIcon = seedSprite;
+        TextureRegion r = Core.atlas.find("untitled-fictional-characters-spread-seed-main");
+        if (!r.found()) r = Core.atlas.find("spread-seed-main");
+        if (r.found()) {
+            region = r;
+            uiIcon = r;
+            fullIcon = r;
         }
+        TextureRegion hg = Core.atlas.find("untitled-fictional-characters-spread-heart");
+        heartGlow = hg.found() ? hg : Core.atlas.find("spread-heart");
     }
 
     public class DormantSeedBuild extends Building {
-        public float countdown = startDelaySec;
-        private boolean hatched = false;
-        private float shakeLeft = 0f;
-        private float shakeX = 0f;
-        private float shakeY = 0f;
-
-        // Unkillable while dormant.
-        @Override
-        public void damage(float amount) {
-        }
+        public float countdown = 600f; // 10 minutes
+        public boolean hatched = false;
 
         @Override
-        public void add() {
-            super.add();
-            Time.run(1f, () -> {
-                if (isValid()) SpreadSystem.ensureSpreadTeam(this);
-            });
+        public void created() {
+            super.created();
+            SpreadSystem.ensureSpreadTeam(this);
             SpreadSystem.registerDormantSeed(this);
+            NosoiObjectives.ensureObjective();
         }
 
         @Override
-        public void remove() {
-            super.remove();
+        public void onRemoved() {
+            super.onRemoved();
             SpreadSystem.unregisterDormantSeed(this);
         }
 
         @Override
+        public boolean canPickup() { return false; }
+
+        @Override
+        public void damage(float amount) {} // Unkillable while dormant
+
+        @Override
         public void updateTile() {
             SpreadSystem.ensureSpreadTeam(this);
+            SpreadSystem.registerDormantSeed(this);
+            health = maxHealth;
 
-            // Random shake so you can tell it's alive.
-            if (shakeLeft > 0f) {
-                shakeLeft -= delta();
-                shakeX = Mathf.range(1.3f);
-                shakeY = Mathf.range(1.3f);
-            } else {
-                shakeX = 0f;
-                shakeY = 0f;
-                if (Mathf.chanceDelta(0.012)) shakeLeft = Mathf.random(10f, 26f);
+            countdown -= Time.delta / 60f;
+            if (countdown <= 0f) {
+                if (!hatched) {
+                    hatched = true;
+                    SpreadSystem.triggerHatchEntrance();
+                }
+                if (!Vars.net.client()) {
+                    tile.setNet(ModBlocks.spreadMainTree, SpreadSystem.SPREAD_TEAM, 0);
+                    SpreadSystem.playSpawnFeedback(tile, true);
+                }
             }
-
-            if (hatched) return;
-
-            countdown -= delta() / 60f;
-            if (countdown <= 0f && !Vars.net.client()) {
-                hatched = true;
-                tile.setNet(ModBlocks.spreadMainTree, SpreadSystem.SPREAD_TEAM, 0);
-            }
-        }
-
-        @Override
-        public void buildConfiguration(Table table) {
-            // Same two-step confirmation as the HUD button (also works in multiplayer)
-            table.button("Skip Timer", SpreadSystem::showSkipDialogs).size(150f, 44f);
-        }
-
-        @Override
-        public void display(Table table) {
-            super.display(table);
-            table.row();
-            table.label(() -> "[#b82525]Hatches in: " + formatTime(countdown) + "[]").padTop(4f);
-        }
-
-        private String formatTime(float sec) {
-            int s = Math.max(0, Mathf.ceil(sec));
-            int m = s / 60;
-            int r = s % 60;
-            return m + ":" + (r < 10 ? "0" + r : r);
-        }
-
-        @Override
-        public boolean collision(Bullet other) {
-            boolean hit = super.collision(other);
-            if (hit && other != null && isValid() && isFireBullet(other.type())) {
-                damage(other.damage() * other.type().buildingDamage(other) * (fireDamageMultiplier - 1f));
-                SpreadTreeBlock.spreadBurnEffect.at(other.x, other.y);
-            }
-            return hit;
-        }
-
-        private boolean isFireBullet(BulletType type) {
-            if (type == null) return false;
-            return type instanceof FireBulletType || type.incendAmount > 0
-                || type.status == StatusEffects.burning || type.status == StatusEffects.melting;
         }
 
         @Override
         public void draw() {
-            TextureRegion reg = seedSprite.found() ? seedSprite : region;
-            float scl = spriteScale * SpreadSystem.breatheScale(id * 7f, 46f, 0.04f);
-
-            Draw.z(Layer.blockOver);
-            if (reg.found()) {
-                Draw.color(0f, 0f, 0f, 0.3f);
-                Draw.rect(reg, x - 5f + shakeX, y - 5f + shakeY, reg.width * reg.scl() * scl, reg.height * reg.scl() * scl);
-                Draw.z(Layer.power + 2f);
-                Draw.color(Color.white);
-                Draw.rect(reg, x + shakeX, y + shakeY, reg.width * reg.scl() * scl, reg.height * reg.scl() * scl);
+            float beat = 1f + Mathf.absin(Time.time, 22f, 0.045f);
+            float sz = size * 8f * 1.1f * beat;
+            Draw.z(Layer.block);
+            Draw.color(Color.white);
+            if (region != null && region.found()) {
+                Draw.rect(region, x, y, sz, sz);
+            } else {
+                Draw.color(Color.valueOf("4a0606"));
+                Fill.circle(x, y, sz * 0.45f);
             }
 
-            Draw.z(Layer.flyingUnit + 1f);
-            float prevX = Math.max(0.05f, Fonts.def.getScaleX());
-            float prevY = Math.max(0.05f, Fonts.def.getScaleY());
-            Fonts.def.getData().setScale(0.28f);
-            Fonts.def.setColor(0.92f, 0.22f, 0.22f, 0.95f);
-            Fonts.def.draw(formatTime(countdown), x, y + 18f, 0f, Align.center, false);
-            Fonts.def.setColor(Color.white);
-            Fonts.def.getData().setScale(prevX, prevY);
+            if (heartGlow != null && heartGlow.found()) {
+                float pulse = 0.25f + Mathf.absin(Time.time, 18f, 0.45f);
+                Draw.z(Layer.blockOver + 0.05f);
+                Draw.color(0.8f, 0.05f, 0.05f, pulse);
+                Draw.rect(heartGlow, x, y, sz * 0.55f, sz * 0.55f);
+            }
             Draw.reset();
+        }
+
+        @Override
+        public void drawSelect() {
+            super.drawSelect();
+            Drawf.circles(x, y, 22f, Color.valueOf("b82222"));
         }
 
         @Override

@@ -32,20 +32,18 @@ public class PurifierDomeBlock extends Block {
     public static final int STATE_ACTIVE = 2;
     public static final int STATE_OVERHEATED = 3;
 
-    public float range = 18f * 8f;       // 18 tiles
-    public float minSpacingTiles = 10f;  // Min 10 tiles between purifiers
+    public float range = 18f * 8f;
+    public float minSpacingTiles = 10f;
     public float powerUsePerSec = 3f;
     public float chargeTimeSec = 1.6f;
-    public float overheatCooldownSec = 20f;
+    public float overheatCooldownSec = 15f; // 15s overheat cooldown
 
-    public TextureRegion baseRegion;
-    public TextureRegion glowRegion;
-    public TextureRegion topRegion;
+    public TextureRegion baseRegion, glowRegion, topRegion;
 
     public PurifierDomeBlock(String name) {
         super(name);
         localizedName = "Purifier Dome";
-        description = "Projects a dome that cures partial infections, destroys roots, and slows Nosoi units. Cannot heal health and can overheat. Boosted by liquid.";
+        description = "Emits a clean pulse dome that scrubs Nosoi infection off nearby buildings, kills creeping roots, and slows infected units. Cannot repair health, and heavy outbreaks will quickly overheat it.";
         requirements(Category.effect, with(
             Items.copper, 70,
             Items.lead, 55,
@@ -111,10 +109,7 @@ public class PurifierDomeBlock extends Block {
 
     public class PurifierBuild extends Building {
         public int state = STATE_IDLE;
-        public float charge = 0f;
-        public float heat = 0f;
-        public float overheatTimer = 0f;
-        public float lastLoad = 0f;
+        public float charge = 0f, heat = 0f, overheatTimer = 0f, lastLoad = 0f;
         private float scanTimer = 0f;
 
         public boolean usesPower() {
@@ -125,17 +120,9 @@ public class PurifierDomeBlock extends Block {
             return state == STATE_ACTIVE && efficiency > 0.05f;
         }
 
-        // Only Water and Cryofluid can be piped in as boosters.
         @Override
         public boolean acceptLiquid(Building source, Liquid liquid) {
-            return (liquid == Liquids.water || liquid == Liquids.cryofluid)
-                && (liquids.currentAmount() < 0.2f || liquids.current() == liquid);
-        }
-
-        // Show the dome range when hovering/selecting, like Menders!
-        @Override
-        public void drawSelect() {
-            Drawf.dashCircle(x, y, range, Color.valueOf("9be2ff"));
+            return liquid == Liquids.water || liquid == Liquids.cryofluid;
         }
 
         @Override
@@ -151,11 +138,17 @@ public class PurifierDomeBlock extends Block {
         }
 
         @Override
+        public void drawSelect() {
+            super.drawSelect();
+            Drawf.dashCircle(x, y, range, state == STATE_OVERHEATED ? Pal.remove : Color.valueOf("9be2ff"));
+        }
+
+        @Override
         public void updateTile() {
             float dtSec = delta() / 60f;
+            Liquid cur = liquids.current();
             boolean hasLiquid = liquids.currentAmount() > 0.1f;
-            // Water = 1.35x, Cryofluid = 1.7x boost
-            float liquidBoost = !hasLiquid ? 1.0f : (liquids.current() == Liquids.cryofluid ? 1.7f : 1.35f);
+            float liquidBoost = !hasLiquid ? 1.0f : (cur == Liquids.cryofluid ? 1.7f : 1.35f);
 
             if (state == STATE_OVERHEATED) {
                 overheatTimer -= dtSec;
@@ -168,7 +161,6 @@ public class PurifierDomeBlock extends Block {
                 return;
             }
 
-            // Scan every 30 ticks!
             scanTimer += delta();
             if (scanTimer >= 30f) {
                 scanTimer -= 30f;
@@ -186,12 +178,14 @@ public class PurifierDomeBlock extends Block {
                 }
             }
 
+            // Very slow heat cooling regeneration!
             if (state == STATE_IDLE) {
-                heat = Math.max(0f, heat - dtSec * 0.12f * liquidBoost);
+                heat = Math.max(0f, heat - dtSec * 0.025f * liquidBoost);
                 return;
             }
 
             if (power != null && power.status < 0.05f) {
+                heat = Math.max(0f, heat - dtSec * 0.018f * liquidBoost);
                 charge = Math.max(0f, charge - dtSec * 0.5f);
                 if (state == STATE_ACTIVE) state = STATE_CHARGING;
                 return;
@@ -204,11 +198,10 @@ public class PurifierDomeBlock extends Block {
                     state = STATE_ACTIVE;
                 }
             } else if (state == STATE_ACTIVE) {
-                // Consume small liquid when boosting
-                if (hasLiquid) liquids.remove(liquids.current(), dtSec * 2.5f);
+                if (hasLiquid) liquids.remove(cur, dtSec * 2.5f);
 
-                // ~12s active at normal load; big clusters overheat faster; liquid cools slightly!
-                float heatRate = (0.045f + lastLoad * 0.0042f) / liquidBoost;
+                // ~60s active at normal load before overheating!
+                float heatRate = (0.014f + lastLoad * 0.0008f) / liquidBoost;
                 heat += heatRate * dtSec;
 
                 if (heat >= 1f) {
@@ -225,7 +218,6 @@ public class PurifierDomeBlock extends Block {
             if (baseRegion.found()) Draw.rect(baseRegion, x, y);
             else if (region.found()) Draw.rect(region, x, y);
 
-            // Inner whitish-blue glow when Active, orange-red when Overheated!
             if (glowRegion.found()) {
                 Draw.z(Layer.block + 0.05f);
                 if (state == STATE_OVERHEATED) Draw.color(1f, 0.35f, 0.15f, 0.85f);
@@ -255,19 +247,13 @@ public class PurifierDomeBlock extends Block {
         @Override
         public void write(Writes write) {
             super.write(write);
-            write.b(state);
-            write.f(charge);
-            write.f(heat);
-            write.f(overheatTimer);
+            write.b(state); write.f(charge); write.f(heat); write.f(overheatTimer);
         }
 
         @Override
         public void read(Reads read, byte revision) {
             super.read(read, revision);
-            state = read.b();
-            charge = read.f();
-            heat = read.f();
-            overheatTimer = read.f();
+            state = read.b(); charge = read.f(); heat = read.f(); overheatTimer = read.f();
         }
     }
 }

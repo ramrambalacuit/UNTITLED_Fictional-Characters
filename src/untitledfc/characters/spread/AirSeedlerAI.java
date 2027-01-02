@@ -15,7 +15,6 @@ public class AirSeedlerAI extends AIController {
 
     @Override
     public float prefSpeed() {
-        // Gliding (calm patrol) = slow & gentle; Soaring (target/raid) = fast rush!
         return unit.speed() * (soaring ? 1.42f : 0.52f);
     }
 
@@ -24,11 +23,7 @@ public class AirSeedlerAI extends AIController {
         if (SpreadSystem.isAirDiving(unit)) return;
 
         if (timer.get(timerTarget2, 35f) || invalid(scoutTarget)) {
-            if (SpreadSystem.isRaiding(unit)) {
-                scoutTarget = SpreadSystem.getRaidTargetForUnit(unit);
-            } else {
-                scoutTarget = SpreadSystem.findSoftBuildingTarget(unit.x, unit.y);
-            }
+            scoutTarget = SpreadSystem.findSoftBuildingTarget(unit.x, unit.y);
         }
 
         if (!invalid(scoutTarget)) {

@@ -7,6 +7,8 @@ import arc.graphics.g2d.TextureRegion;
 import arc.math.Angles;
 import arc.math.Mathf;
 import arc.util.Time;
+import arc.util.io.Reads;
+import arc.util.io.Writes;
 import mindustry.Vars;
 import mindustry.content.StatusEffects;
 import mindustry.entities.Fires;
@@ -30,7 +32,7 @@ public class InfectedHuskWall extends Block {
         super(name);
         localizedName = "[#6b0b0b]Infected Structure[]";
         size = wallSize;
-        health = wallSize * 400; // Overwritten by original building's exact maxHealth upon capture!
+        health = wallSize * 400;
         solid = true;
         destructible = true;
         update = true;
@@ -51,7 +53,14 @@ public class InfectedHuskWall extends Block {
         public boolean spawnedTree = false;
         public int miniTopIndex = 0;
         public float miniOffX = 0f, miniOffY = 0f, miniRot = 90f, miniFireTimer = 0f;
+        public Block sourceBlock = null;
+        public int sourceRot = 0;
         private float rootGrowTimer = 0f;
+
+        public void setSource(Block b, int rot) {
+            sourceBlock = b;
+            sourceRot = rot;
+        }
 
         @Override
         public void add() {
@@ -119,13 +128,25 @@ public class InfectedHuskWall extends Block {
         public void draw() {
             float sz = block.size * 8f;
             Draw.z(Layer.block);
-            Draw.color(0.14f, 0.06f, 0.05f, 1f);
-            Fill.rect(x, y, sz, sz);
+
+            TextureRegion origTex = null;
+            if (sourceBlock != null) {
+                origTex = sourceBlock.fullIcon != null && sourceBlock.fullIcon.found() ? sourceBlock.fullIcon : sourceBlock.region;
+            }
+
+            if (origTex != null && origTex.found()) {
+                Draw.color(0.46f, 0.14f, 0.10f, 1f);
+                float rotDeg = sourceBlock.rotate ? sourceRot * 90f : 0f;
+                Draw.rect(origTex, x, y, sz, sz, rotDeg);
+            } else {
+                Draw.color(0.24f, 0.06f, 0.05f, 1f);
+                Fill.rect(x, y, sz, sz);
+            }
 
             TextureRegion rootReg = ModBlocks.spreadFloor != null ? ModBlocks.spreadFloor.rootSprite : null;
             if (rootReg != null && rootReg.found()) {
                 Draw.z(Layer.blockOver + 0.1f);
-                Draw.color(Color.white);
+                Draw.color(0.72f, 0.24f, 0.18f, origTex != null && origTex.found() ? 0.58f : 1f);
                 Draw.rect(rootReg, x, y, sz, sz, (id % 4) * 90f);
             }
 
@@ -138,6 +159,38 @@ public class InfectedHuskWall extends Block {
                 }
             }
             Draw.reset();
+        }
+
+        @Override
+        public byte version() {
+            return 1;
+        }
+
+        @Override
+        public void write(Writes write) {
+            super.write(write);
+            write.str(sourceBlock != null ? sourceBlock.name : "");
+            write.b(sourceRot);
+            write.bool(hasMiniTurret);
+            write.bool(spawnedTree);
+            write.b(miniTopIndex);
+            write.f(miniOffX);
+            write.f(miniOffY);
+        }
+
+        @Override
+        public void read(Reads read, byte revision) {
+            super.read(read, revision);
+            if (revision >= 1) {
+                String bName = read.str();
+                sourceBlock = bName != null && !bName.isEmpty() ? Vars.content.block(bName) : null;
+                sourceRot = read.b();
+                hasMiniTurret = read.bool();
+                spawnedTree = read.bool();
+                miniTopIndex = read.b();
+                miniOffX = read.f();
+                miniOffY = read.f();
+            }
         }
     }
 }

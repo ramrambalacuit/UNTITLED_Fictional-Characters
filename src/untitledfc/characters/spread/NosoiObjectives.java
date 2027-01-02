@@ -1,12 +1,9 @@
 package untitledfc.characters.spread;
 
-import arc.Events;
 import arc.graphics.Color;
-import arc.math.Mathf;
 import arc.struct.Seq;
 import arc.util.Log;
 import mindustry.Vars;
-import mindustry.game.EventType.GameOverEvent;
 import mindustry.game.MapObjectives;
 import mindustry.game.MapObjectives.MapObjective;
 import mindustry.game.MapObjectives.ObjectiveMarker;
@@ -21,29 +18,10 @@ public class NosoiObjectives {
     private static boolean hadActiveThreat = false;
     private static DestroyMainTreesObjective activeObjective;
 
-    private static String pendingSource = "";
-    public static String lastGameOverDebug = "";
-
     public static void init() {
         if (!registered) {
             registered = true;
             MapObjectives.registerObjective(DestroyMainTreesObjective::new);
-            Events.on(GameOverEvent.class, e -> {
-                String src = !pendingSource.isEmpty() ? pendingSource : "VANILLA Logic.checkGameState";
-                int cores = Vars.state != null && Vars.state.teams != null ? Vars.state.teams.playerCores().size : -1;
-                String rInfo = Vars.state != null && Vars.state.rules != null
-                    ? ("atk=" + Vars.state.rules.attackMode + " wv=" + Vars.state.rules.waves
-                        + " tmr=" + Vars.state.rules.waveTimer + " winWv=" + Vars.state.rules.winWave
-                        + " pvp=" + Vars.state.rules.pvp + " w=" + Vars.state.wave)
-                    : "rules=null";
-                int sp = Mathf.round(SpreadSystem.getSpreadLevel() * 100f);
-                lastGameOverDebug = src + " -> " + e.winner + " | cores=" + cores
-                    + " M=" + SpreadSystem.mainTrees.size + " S=" + SpreadSystem.dormantSeeds.size
-                    + " T=" + SpreadSystem.normalTrees.size + " H=" + SpreadSystem.husks.size
-                    + " R=" + sp + "% | " + rInfo;
-                Log.info("[Nosoi-GameOver] @", lastGameOverDebug);
-                pendingSource = "";
-            });
         }
     }
 
@@ -51,8 +29,6 @@ public class NosoiObjectives {
         awakened = false;
         hadActiveThreat = false;
         activeObjective = null;
-        pendingSource = "";
-        lastGameOverDebug = "";
     }
 
     public static boolean isAwakened() {
@@ -65,22 +41,6 @@ public class NosoiObjectives {
             || !SpreadSystem.normalTrees.isEmpty()
             || !SpreadSystem.husks.isEmpty()
             || SpreadSystem.getSpreadLevel() > 0f;
-    }
-
-    public static String getLiveDebugText() {
-        if (!lastGameOverDebug.isEmpty()) {
-            return "[scarlet]GAMEOVER DBG: [yellow]" + lastGameOverDebug;
-        }
-        int cores = Vars.state != null && Vars.state.teams != null ? Vars.state.teams.playerCores().size : -1;
-        int sp = Mathf.round(SpreadSystem.getSpreadLevel() * 100f);
-        String rInfo = Vars.state != null && Vars.state.rules != null
-            ? ("atk=" + Vars.state.rules.attackMode + " wv=" + Vars.state.rules.waves
-                + " tmr=" + Vars.state.rules.waveTimer + " winWv=" + Vars.state.rules.winWave)
-            : "";
-        return "[lightgray][Nosoi DBG] awake=" + awakened + " threat=" + hadActiveThreat
-            + " | cores=" + cores + " M=" + SpreadSystem.mainTrees.size
-            + " S=" + SpreadSystem.dormantSeeds.size + " T=" + SpreadSystem.normalTrees.size
-            + " H=" + SpreadSystem.husks.size + " R=" + sp + "% | " + rInfo;
     }
 
     public static void ensureObjective() {
@@ -130,7 +90,6 @@ public class NosoiObjectives {
 
         if (!hasAnyNosoiLeft()) {
             Log.info("[Nosoi] Win branch triggered -> winner: @", Vars.state.rules.defaultTeam);
-            pendingSource = "NOSOI WIN";
             Vars.state.gameOver = true;
             Call.announce("[#7ee07e]NOSOI DEFEATED - YOU WIN!");
             Call.gameOver(Vars.state.rules.defaultTeam);
@@ -138,12 +97,8 @@ public class NosoiObjectives {
         }
 
         boolean noCores = Vars.state.teams.playerCores().isEmpty();
-        float spreadLevel = SpreadSystem.getSpreadLevel();
-        if (noCores || spreadLevel >= 1f) {
-            Log.info("[Nosoi] Lose branch triggered (noCores=@, spreadLevel=@, main=@, trees=@, husks=@) -> winner: @",
-                noCores, spreadLevel, SpreadSystem.mainTrees.size, SpreadSystem.normalTrees.size,
-                SpreadSystem.husks.size, Vars.state.rules.waveTeam);
-            pendingSource = "NOSOI LOSE (noCores=" + noCores + ", R=" + Mathf.round(spreadLevel * 100f) + "%)";
+        if (noCores) {
+            Log.info("[Nosoi] Lose branch triggered (no player cores) -> winner: @", Vars.state.rules.waveTeam);
             Vars.state.gameOver = true;
             Call.announce("[scarlet]Nosoi has consumed the world");
             Call.gameOver(Vars.state.rules.waveTeam);

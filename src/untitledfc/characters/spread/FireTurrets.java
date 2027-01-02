@@ -142,6 +142,31 @@ public class FireTurrets {
         return fallback;
     }
 
+    // Custom vertical mortar launch straight up out of Morning Star's center pit
+    public static final Effect morningStarLaunch = new Effect(30f, 80f, e -> {
+        float t = e.fin();
+        Draw.z(Layer.effect);
+        Lines.stroke(1.8f * e.fout());
+        Draw.color(e.color, Color.white, 0.4f * (1f - t));
+        Draw.alpha(0.75f * e.fout());
+        Lines.circle(e.x, e.y, 4f + e.finpow() * 14f);
+
+        for (int i = 0; i < 6; i++) {
+            float sx = e.x + Mathf.randomSeed(e.id + i * 7L, -5f, 5f);
+            float rise = e.finpow() * Mathf.randomSeed(e.id + i * 13L, 18f, 34f);
+            Draw.color(Color.valueOf("36302e"), 0.55f * e.fout());
+            Fill.circle(sx, e.y + rise, 1.5f + e.fout() * 3.4f);
+        }
+
+        for (int i = 0; i < 5; i++) {
+            float sx = e.x + Mathf.randomSeed(e.id + i * 19L, -3.5f, 3.5f);
+            float rise = e.finpow() * Mathf.randomSeed(e.id + i * 23L, 22f, 40f);
+            Draw.color(Color.white, e.color, t);
+            Fill.circle(sx, e.y + rise, 0.7f + e.fout() * 1.8f);
+        }
+        Draw.reset();
+    });
+
     public static final Effect realisticFireExplosion = new Effect(48f, 140f, e -> {
         float t = e.fin();
         float lifeScale = t < 0.25f ? (t / 0.25f) : Mathf.clamp(1f - (t - 0.25f) / 0.75f, 0f, 1f);
@@ -240,7 +265,7 @@ public class FireTurrets {
             despawnEffect = Fx.none;
             trailEffect = Fx.none;
             smokeEffect = Fx.none;
-            shootEffect = Fx.shootBig;
+            shootEffect = morningStarLaunch;
 
             status = StatusEffects.burning;
             statusDuration = 60f * 10f;
@@ -394,7 +419,7 @@ public class FireTurrets {
             reload = 220f;
             recoil = 2.4f;
             rotateSpeed = 4.2f;
-            shootY = 0f; // Center mortar pit
+            shootY = 0f;
             targetAir = false;
             targetGround = true;
             ammoPerShot = 2;
@@ -406,7 +431,6 @@ public class FireTurrets {
             consumePower(8f);
             requirements(Category.turret, with(Items.copper, 45, Items.lead, 35, Items.graphite, 30, Items.metaglass, 80));
 
-            // Shrinking/compressing recoil for center pit
             drawer = new DrawTurret() {
                 @Override
                 public void drawTurret(Turret block, TurretBuild build) {
@@ -463,7 +487,7 @@ public class FireTurrets {
             reload = 4f;
             recoil = 1.8f;
             rotateSpeed = 4.8f;
-            shootY = 12f; // Front middle hose between the two side fuel tanks
+            shootY = 12f;
             shootCone = 28f;
             inaccuracy = 4f;
             targetAir = true;

@@ -184,13 +184,12 @@ public class SpreadSystem {
     private static final Seq<EyeTrailSquare> eyeTrailSquares = new Seq<>();
     private static boolean serverHandlersRegistered = false;
 
-    // Vanilla skip button overlay + jumpscare / fake crash / fake loading state
     private static ImageButton nosoiSkipBtn = null;
     private static Element hudOverlayElement = null;
     private static Table fakeCrashPanel = null;
     private static Label fakeCrashAutoLabel = null;
     private static float skipGlitchBurstTimer = 0f;
-    private static int jumpscarePhase = 0; // 0=idle, 1=freeze3s, 2=glitch5s, 3=silence2s, 4=stare6s, 5=red0.9s, 6=flicker3.2s, 7=crash, 8=loading
+    private static int jumpscarePhase = 0;
     private static float jumpscareTimer = 0f;
     private static boolean jumpscareWasPaused = false;
     private static boolean jumpscareHeartbeatStarted = false, jumpscareBlastStarted = false;
@@ -1494,7 +1493,6 @@ public class SpreadSystem {
 
         TextureRegion white = Core.atlas.white();
         if (jumpscarePhase == 1) {
-            // 3s frozen game, hue darkens near end
             if (jumpscareTimer >= 1.7f) {
                 float dark = Mathf.clamp((jumpscareTimer - 1.7f) / 1.3f, 0f, 1f) * 0.78f;
                 Draw.color(0f, 0f, 0f, dark);
@@ -1505,7 +1503,6 @@ public class SpreadSystem {
                 jumpscareTimer = 0f;
             }
         } else if (jumpscarePhase == 2) {
-            // 5s glitching into pitch black + jumpscare-heartbeat.ogg
             if (!jumpscareHeartbeatStarted) {
                 jumpscareHeartbeatStarted = true;
                 if (jumpscareHeartbeatSound != null) jumpscareHeartbeatSound.play(0.95f);
@@ -1525,7 +1522,6 @@ public class SpreadSystem {
                 jumpscareTimer = 0f;
             }
         } else if (jumpscarePhase == 3) {
-            // 2s dead silence pitch black
             Draw.color(0f, 0f, 0f, 1f);
             Draw.rect(white, sw * 0.5f, sh * 0.5f, sw, sh);
             if (jumpscareTimer >= 2.0f) {
@@ -1533,7 +1529,6 @@ public class SpreadSystem {
                 jumpscareTimer = 0f;
             }
         } else if (jumpscarePhase == 4) {
-            // 6s staring 735x632 image in dead silence
             Draw.color(0f, 0f, 0f, 1f);
             Draw.rect(white, sw * 0.5f, sh * 0.5f, sw, sh);
             if (jumpscareSprite != null && jumpscareSprite.found()) {
@@ -1546,7 +1541,6 @@ public class SpreadSystem {
                 jumpscareTimer = 0f;
             }
         } else if (jumpscarePhase == 5) {
-            // 0.9s solid red + jumpscare.ogg
             if (!jumpscareBlastStarted) {
                 jumpscareBlastStarted = true;
                 if (jumpscareSound != null) jumpscareSound.play(1.0f);
@@ -1558,7 +1552,6 @@ public class SpreadSystem {
                 jumpscareTimer = 0f;
             }
         } else if (jumpscarePhase == 6) {
-            // 3.2s flickering red & white
             boolean whiteFlash = ((int) (jumpscareTimer * 24f)) % 2 == 0;
             if (whiteFlash) Draw.color(1f, 0.92f, 0.92f, 1f);
             else Draw.color(0.75f, 0.02f, 0.02f, 1f);
@@ -1577,7 +1570,6 @@ public class SpreadSystem {
                 }
             }
         } else if (jumpscarePhase == 7) {
-            // Fake Mindustry crash screen + 10s fallback (hidden first 3s)
             Draw.color(0f, 0f, 0f, 0.92f);
             Draw.rect(white, sw * 0.5f, sh * 0.5f, sw, sh);
             if (fakeCrashAutoLabel != null) {
@@ -1595,7 +1587,6 @@ public class SpreadSystem {
                 jumpscareTimer = 0f;
             }
         } else if (jumpscarePhase == 8) {
-            // Fake Mindustry loading screen (2.5s) then drop back into the active match
             float prog = Mathf.clamp(jumpscareTimer / 2.5f, 0f, 1f);
             Draw.color(0f, 0f, 0f, 1f);
             Draw.rect(white, sw * 0.5f, sh * 0.5f, sw, sh);
@@ -1616,8 +1607,11 @@ public class SpreadSystem {
             }
 
             String loadText = prog < 0.35f ? "Loading assets..." : prog < 0.72f ? "Initializing world..." : prog < 0.90f ? "Reconnecting session..." : "[scarlet]IT LET YOU BACK IN.";
+            float prevX = Math.max(0.05f, Fonts.def.getScaleX()), prevY = Math.max(0.05f, Fonts.def.getScaleY());
+            Fonts.def.getData().setScale(1f, 1f);
             Fonts.def.setColor(Color.white);
             Fonts.def.draw(loadText, sw * 0.5f, by + barH + 34f, 0f, Align.center, false);
+            Fonts.def.getData().setScale(prevX, prevY);
 
             if (jumpscareTimer >= 2.5f) {
                 finishJumpscareCleanup();
@@ -1712,7 +1706,7 @@ public class SpreadSystem {
                     }
                 }
             });
-            statusTable.addActor(nosoiSkipBtn);
+            statusTable.addChild(nosoiSkipBtn);
         }
 
         boolean active = Vars.state.isGame() && !Vars.state.isEditor()
@@ -1742,8 +1736,8 @@ public class SpreadSystem {
             nosoiSkipBtn.setColor(Color.white);
         }
         nosoiSkipBtn.setBounds(
-            vanillaSkip.x + jx,
-            vanillaSkip.y + jy,
+            vanillaSkip.getX() + jx,
+            vanillaSkip.getY() + jy,
             Math.max(40f, vanillaSkip.getWidth()),
             Math.max(40f, vanillaSkip.getHeight())
         );
